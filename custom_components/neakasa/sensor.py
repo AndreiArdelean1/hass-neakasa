@@ -152,10 +152,15 @@ class NeakasaMapSensor(CoordinatorEntity):
     
     @property
     def state(self):
-        value = getattr(self.coordinator.data, self.data_key)
-        if value >= len(self.key_options):
-            return None
-        return self.key_options[value]
+        rawValue = getattr(self.coordinator.data, self.data_key)
+        if rawValue >= len(self.key_options):
+            return rawValue
+
+        value = self.key_options[rawValue]
+        if value is None:
+            return rawValue
+        
+        return value
 
 class NeakasaTimestampSensor(CoordinatorEntity):
     
