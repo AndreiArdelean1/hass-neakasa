@@ -3,7 +3,15 @@
 from __future__ import annotations
 
 import pytest
-from homeassistant.const import ATTR_ENTITY_ID, CONF_PASSWORD, CONF_USERNAME, STATE_OFF, STATE_ON, STATE_UNKNOWN
+from homeassistant.const import (
+    ATTR_ENTITY_ID,
+    CONF_PASSWORD,
+    CONF_USERNAME,
+    STATE_OFF,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
@@ -83,6 +91,36 @@ async def test_unknown_status_value(hass: HomeAssistant, cloud, entry) -> None:
         state = hass.states.get("sensor.box_one_device_status")
         assert state.state == STATE_UNKNOWN
         assert state.attributes["raw_value"] == value
+
+
+async def test_property_the_device_does_not_report(hass: HomeAssistant, cloud, entry, caplog) -> None:
+    """Some firmware omits properties (seen: youngCatMode); only their entities go unavailable."""
+    registry = er.async_get(hass)
+    for entity_id in ("switch.box_one_kitten_mode", "sensor.box_one_wifi_rssi"):
+        registry.async_update_entity(entity_id, disabled_by=None)
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("switch.box_one_kitten_mode").state == STATE_OFF
+    del cloud.properties["iot-1"]["youngCatMode"]
+    del cloud.properties["iot-1"]["cleanCfg"]
+    del cloud.properties["iot-1"]["binFullWaitReset"]
+    del cloud.properties["iot-1"]["NetWorkStatus"]
+    del cloud.properties["iot-1"]["room_of_bin"]
+    caplog.clear()
+    await _refresh(hass, entry)
+    assert entry.runtime_data.coordinators["iot-1"].last_update_success
+    for entity_id in (
+        "switch.box_one_kitten_mode",
+        "switch.box_one_auto_clean",
+        "binary_sensor.box_one_garbage_can_full",
+        "sensor.box_one_wifi_rssi",
+        "sensor.box_one_bin_state",
+    ):
+        assert hass.states.get(entity_id).state == STATE_UNAVAILABLE, entity_id
+    assert hass.states.get("switch.box_one_child_lock").state == STATE_ON
+    assert hass.states.get("sensor.box_one_cat_litter_level").state == "80"
+    assert not [r for r in caplog.records if r.levelname in ("WARNING", "ERROR")]
+    assert "doesn't report" in caplog.text
 
 
 async def test_switch_writes_a_copy_and_keeps_state_on_failure(hass: HomeAssistant, cloud, entry) -> None:

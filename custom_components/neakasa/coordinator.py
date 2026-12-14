@@ -30,55 +30,99 @@ CREDENTIAL_REJECTIONS_BEFORE_REAUTH = 3
 
 @dataclass
 class NeakasaAPIData:
-    """Parsed state of a litter box."""
+    """Parsed state of a litter box.
 
-    binFullWaitReset: bool
-    cleanCfg: dict[str, Any]
-    sandLevelState: int
-    sandLevelPercent: int
-    bucketStatus: int
-    room_of_bin: int
-    youngCatMode: bool
-    childLockOnOff: bool
-    autoBury: bool
-    autoLevel: bool
-    silentMode: bool
-    wifiRssi: int
-    autoForceInit: bool
-    bIntrptRangeDet: bool
+    A field is None when the device doesn't report that property; not every
+    model or firmware has every feature. Entities of missing properties
+    show as unavailable.
+    """
+
+    binFullWaitReset: bool | None
+    cleanCfg: dict[str, Any] | None
+    sandLevelState: int | None
+    sandLevelPercent: int | None
+    bucketStatus: int | None
+    room_of_bin: int | None
+    youngCatMode: bool | None
+    childLockOnOff: bool | None
+    autoBury: bool | None
+    autoLevel: bool | None
+    silentMode: bool | None
+    wifiRssi: int | None
+    autoForceInit: bool | None
+    bIntrptRangeDet: bool | None
     stayTime: int
     lastUse: int | None
     cat_list: list[dict[str, Any]] = field(default_factory=list)
     record_list: list[dict[str, Any]] = field(default_factory=list)
 
 
+# Properties the integration reads; logged when a device doesn't report some.
+KNOWN_PROPERTIES = (
+    "binFullWaitReset",
+    "cleanCfg",
+    "youngCatMode",
+    "childLockOnOff",
+    "autoBury",
+    "autoLevel",
+    "silentMode",
+    "autoForceInit",
+    "bIntrptRangeDet",
+    "Sand",
+    "NetWorkStatus",
+    "bucketStatus",
+    "room_of_bin",
+    "catLeft",
+)
+
+
+def _last_use(properties: Any) -> int | None:
+    """When a cat last left the box, in ms since the epoch, if reported."""
+    cat_left = properties.get("catLeft") if isinstance(properties, dict) else None
+    time = cat_left.get("time") if isinstance(cat_left, dict) else None
+    return time if isinstance(time, int) and not isinstance(time, bool) else None
+
+
 def parse_device_data(properties: dict[str, Any], records: dict[str, Any]) -> NeakasaAPIData:
     """Turn the cloud's property and record payloads into NeakasaAPIData.
 
-    Raises KeyError or TypeError when a required property is missing.
+    Missing or malformed properties become None. Raises ValueError only when
+    the payload isn't a property map at all, or has none of the known ones.
     """
+    if not isinstance(properties, dict) or not any(key in properties for key in KNOWN_PROPERTIES):
+        raise ValueError("no known device properties")
 
     def value(key: str) -> Any:
-        return properties[key]["value"]
+        entry = properties.get(key)
+        return entry.get("value") if isinstance(entry, dict) else None
 
-    cat_left = properties.get("catLeft") or {}
+    def flag(key: str) -> bool | None:
+        raw = value(key)
+        return None if raw is None else raw == 1
+
+    def nested(key: str, subkey: str) -> Any:
+        raw = value(key)
+        return raw.get(subkey) if isinstance(raw, dict) else None
+
+    clean_cfg = value("cleanCfg")
+    cat_left = properties.get("catLeft") if isinstance(properties.get("catLeft"), dict) else {}
     return NeakasaAPIData(
-        binFullWaitReset=value("binFullWaitReset") == 1,
-        cleanCfg=dict(value("cleanCfg")),
-        youngCatMode=value("youngCatMode") == 1,
-        childLockOnOff=value("childLockOnOff") == 1,
-        autoBury=value("autoBury") == 1,
-        autoLevel=value("autoLevel") == 1,
-        silentMode=value("silentMode") == 1,
-        autoForceInit=value("autoForceInit") == 1,
-        bIntrptRangeDet=value("bIntrptRangeDet") == 1,
-        sandLevelPercent=value("Sand")["percent"],
-        sandLevelState=value("Sand")["level"],
-        wifiRssi=value("NetWorkStatus")["WiFi_RSSI"],
+        binFullWaitReset=flag("binFullWaitReset"),
+        cleanCfg=dict(clean_cfg) if isinstance(clean_cfg, dict) else None,
+        youngCatMode=flag("youngCatMode"),
+        childLockOnOff=flag("childLockOnOff"),
+        autoBury=flag("autoBury"),
+        autoLevel=flag("autoLevel"),
+        silentMode=flag("silentMode"),
+        autoForceInit=flag("autoForceInit"),
+        bIntrptRangeDet=flag("bIntrptRangeDet"),
+        sandLevelPercent=nested("Sand", "percent"),
+        sandLevelState=nested("Sand", "level"),
+        wifiRssi=nested("NetWorkStatus", "WiFi_RSSI"),
         bucketStatus=value("bucketStatus"),
         room_of_bin=value("room_of_bin"),
-        stayTime=(cat_left.get("value") or {}).get("stayTime", 0),
-        lastUse=cat_left.get("time"),
+        stayTime=(cat_left.get("value") if isinstance(cat_left.get("value"), dict) else {}).get("stayTime", 0),
+        lastUse=_last_use(properties),
         cat_list=list(records.get("cat_list") or []),
         record_list=list(records.get("record_list") or []),
     )
@@ -100,6 +144,7 @@ class NeakasaCoordinator(DataUpdateCoordinator[NeakasaAPIData]):
         self.device = device
         self.last_properties: dict[str, Any] | None = None
         self._last_use = None
+        self._missing_properties: list[str] = []
 
         self._records_cache = ValueCacher(refresh_after=timedelta(minutes=30), discard_after=timedelta(hours=4))
         self._properties_cache = ValueCacher(refresh_after=timedelta(seconds=0), discard_after=PROPERTIES_GRACE_PERIOD)
@@ -147,7 +192,7 @@ class NeakasaCoordinator(DataUpdateCoordinator[NeakasaAPIData]):
                 lambda: self._with_api(lambda api: api.getDeviceProperties(self.deviceid)),
                 reraise=(APIInvalidCredentials,),
             )
-            last_use = (properties.get("catLeft") or {}).get("time")
+            last_use = _last_use(properties)
             if last_use != self._last_use:
                 self._records_cache.mark_as_stale()
                 self._last_use = last_use
@@ -168,14 +213,22 @@ class NeakasaCoordinator(DataUpdateCoordinator[NeakasaAPIData]):
 
         self.last_properties = properties
         try:
-            return parse_device_data(properties, records)
-        except (KeyError, TypeError) as err:
-            _LOGGER.warning(
-                "Unexpected data from the Neakasa cloud for %s (missing or invalid %s)",
-                self.device_name,
-                err,
-            )
+            data = parse_device_data(properties, records)
+        except ValueError as err:
+            _LOGGER.warning("Unexpected data from the Neakasa cloud for %s: %s", self.device_name, err)
             raise UpdateFailed("Unexpected data from the Neakasa cloud") from err
+
+        # catLeft is absent until the first visit, which isn't a missing feature.
+        missing = sorted(key for key in KNOWN_PROPERTIES if key not in properties and key != "catLeft")
+        if missing != self._missing_properties:
+            self._missing_properties = missing
+            if missing:
+                _LOGGER.info(
+                    "%s doesn't report %s; the matching entities are unavailable",
+                    self.device_name,
+                    ", ".join(missing),
+                )
+        return data
 
     async def async_set_property(self, key: str, value: Any) -> None:
         """Write a device property, then update the local state."""

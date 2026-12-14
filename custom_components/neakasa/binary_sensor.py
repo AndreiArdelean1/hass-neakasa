@@ -29,5 +29,9 @@ class NeakasaBinFullSensor(NeakasaEntity, BinarySensorEntity):
         super().__init__(coordinator, "bin_full")
 
     @property
-    def is_on(self) -> bool:
+    def available(self) -> bool:
+        return super().available and self.coordinator.data.binFullWaitReset is not None
+
+    @property
+    def is_on(self) -> bool | None:
         return self.coordinator.data.binFullWaitReset

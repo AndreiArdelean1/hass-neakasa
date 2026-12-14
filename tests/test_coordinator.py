@@ -51,10 +51,24 @@ def test_parse_device_data_tolerates_missing_cat_left() -> None:
     assert data.cat_list == []
 
 
-def test_parse_device_data_rejects_missing_property() -> None:
+def test_parse_device_data_tolerates_missing_or_malformed_properties() -> None:
     properties = copy.deepcopy(PROPERTIES)
-    del properties["Sand"]
-    with pytest.raises(KeyError):
+    del properties["youngCatMode"]
+    properties["Sand"] = {"value": None}
+    properties["NetWorkStatus"] = "garbage"
+    properties["catLeft"] = {"value": "garbage", "time": "garbage"}
+    data = parse_device_data(properties, RECORDS)
+    assert data.youngCatMode is None
+    assert data.sandLevelPercent is None
+    assert data.wifiRssi is None
+    assert data.childLockOnOff is True
+    assert data.stayTime == 0
+    assert data.lastUse is None
+
+
+@pytest.mark.parametrize("properties", [None, [], {}, {"somethingElse": {"value": 1}}])
+def test_parse_device_data_rejects_unrecognisable_data(properties) -> None:
+    with pytest.raises(ValueError):
         parse_device_data(properties, RECORDS)
 
 
@@ -169,3 +183,23 @@ async def test_records_failure_logs_in_again_after_an_hour(hass: HomeAssistant, 
         FakeAPI.getRecords = original
     assert cloud.logins == 2
     assert hass.states.get("sensor.box_one_cat_mia").state == "4.2"
+
+
+@pytest.mark.parametrize("properties", [None, ["garbage"]])
+async def test_unrecognisable_properties_fail_the_update_cleanly(
+    hass: HomeAssistant, cloud, entry, caplog, properties
+) -> None:
+    coordinator = entry.runtime_data.coordinators["iot-1"]
+    cloud.properties["iot-1"] = properties
+    await coordinator.async_refresh()
+    assert not coordinator.last_update_success
+    assert "Unexpected data from the Neakasa cloud for box-one" in caplog.text
+    assert "Unexpected error" not in caplog.text
+
+
+async def test_malformed_cat_left_keeps_updating(hass: HomeAssistant, cloud, entry) -> None:
+    coordinator = entry.runtime_data.coordinators["iot-1"]
+    cloud.properties["iot-1"]["catLeft"] = "garbage"
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert coordinator.data.lastUse is None
