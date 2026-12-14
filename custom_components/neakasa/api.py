@@ -1,27 +1,73 @@
-import json
-from datetime import timedelta, datetime
-from alibabacloud_iot_api_gateway.models import Config, IoTApiRequest, CommonParams
-from aiohttp import ClientError
-from .client import Client
-from alibabacloud_tea_util.models import RuntimeOptions
-import time
-import hmac
-import hashlib
+"""Client for the Neakasa cloud (an Alibaba Cloud IoT living platform app)."""
+
+from __future__ import annotations
+
 import base64
+import hashlib
+import hmac
+import json
+import time
+from datetime import datetime, timedelta
+from typing import Any
+
+from aiohttp import ClientError, ClientTimeout
+from alibabacloud_iot_api_gateway.models import CommonParams, Config, IoTApiRequest
+from alibabacloud_tea_util.models import RuntimeOptions
+
 from .api_encryption import APIEncryption
-from .const import _LOGGER
+from .client import Client
 
 #############################
 # Neakasa API by @timniklas #
 #############################
 
-#for debug only
+REQUEST_TIMEOUT = ClientTimeout(total=30)
+DEVICE_PAGE_SIZE = 50
+MAX_DEVICE_PAGES = 20
+
+
+class APIAuthError(Exception):
+    """Authentication with the cloud failed."""
+
+
+class APIInvalidCredentials(APIAuthError):
+    """The cloud rejected the username or password."""
+
+
+class APIConnectionError(Exception):
+    """The cloud could not be reached or returned an error."""
+
+
+class APISessionExpired(APIConnectionError):
+    """The IoT session is no longer valid; logging in again fixes it."""
+
+
+def _message(response: dict[str, Any], *keys: str) -> str:
+    """Return the first error message found in a cloud response."""
+    for key in keys or ("message",):
+        value = response.get(key)
+        if isinstance(value, str) and value:
+            return value
+    data = response.get("data")
+    if isinstance(data, dict) and isinstance(data.get("message"), str):
+        return data["message"]
+    return "unknown error"
+
+
+# for debug only
 async def async_add_executor_job(target, *args):
     return target(*args)
 
 
 class NeakasaAPI:
-    def __init__(self, session, async_executor = async_add_executor_job, app_key: str = "32715650", app_secret: str = "698ee0ef531c3df2ddded87563643860", language = "en-US") -> None:
+    def __init__(
+        self,
+        session,
+        async_executor=async_add_executor_job,
+        app_key: str = "32715650",
+        app_secret: str = "698ee0ef531c3df2ddded87563643860",
+        language="en-US",
+    ) -> None:
         self._app_key = app_key
         self._app_secret = app_secret
         self._language = language
@@ -29,9 +75,10 @@ class NeakasaAPI:
         self._encryption = APIEncryption()
         self.async_executor = async_executor
         self.connected: bool = False
+        self._iotToken: str | None = None
 
     async def connect(self, username: str, password: str, firstRun: bool = True):
-        if self.connected == False:
+        if not self.connected:
             await self._loadBaseUrlByAccount(username)
             await self.loadAuthTokens(username, password)
             await self._loadRegionData()
@@ -40,426 +87,228 @@ class NeakasaAPI:
         try:
             self._iotToken = await self._getIotTokenBySid(self._sid)
             self.connected = True
-        except APIAuthError as exc:
+        except APIAuthError:
             if firstRun:
                 await self.connect(username, password, False)
             else:
-                raise exc
-    
+                raise
+
+    # ------------------------------------------------------------------
+    # Neakasa account server (plain HTTPS + JSON)
+    # ------------------------------------------------------------------
+
+    def _signed_headers(self) -> dict[str, str]:
+        timestamp = str(int(time.time()))
+        signature_raw = hmac.new(
+            self._app_secret.encode(),
+            (self._app_key + timestamp).encode(),
+            digestmod=hashlib.sha256,
+        )
+        signature = base64.b64encode(signature_raw.digest()).decode("utf-8")
+        return {
+            "Request-Id": signature,
+            "Appid": self._app_key,
+            "Timestamp": timestamp,
+            "Sign": signature,
+        }
+
+    async def _account_request(self, method: str, url: str, **kwargs) -> dict[str, Any]:
+        try:
+            async with self._session.request(method, url, timeout=REQUEST_TIMEOUT, **kwargs) as response:
+                return await response.json(content_type=None)
+        except (ClientError, TimeoutError, ValueError) as exc:
+            raise APIConnectionError("Error connecting to api.") from exc
+
     async def _loadBaseUrlByAccount(self, username: str):
-        try:
-            timestamp = str(int(time.time()))
-            signature_raw = hmac.new(self._app_secret.encode(), (self._app_key + timestamp).encode(), digestmod=hashlib.sha256)
-            signature = base64.b64encode(signature_raw.digest()).decode("utf-8")
-            async with self._session.get(
-                url='https://global.genhigh.com/global/baseurl/account',
-                params={
-                    "account": hashlib.md5(username.encode()).hexdigest()
-                },
-                headers={
-                "Request-Id": signature,
-                "Appid": self._app_key,
-                "Timestamp": timestamp,
-                "Sign": signature,
-            }) as response:
-                response_json = await response.json()
-                if response_json['code'] != 0:
-                    raise APIAuthError("Error connecting to api. Invalid username.")
-                self.baseurl = response_json['data']['web']
-        except ClientError as exc:
-            raise APIConnectionError("Error connecting to api.")
-    
+        response_json = await self._account_request(
+            "GET",
+            "https://global.genhigh.com/global/baseurl/account",
+            params={"account": hashlib.md5(username.encode()).hexdigest()},
+            headers=self._signed_headers(),
+        )
+        if response_json.get("code") != 0:
+            raise APIInvalidCredentials("Error connecting to api. Invalid username.")
+        self.baseurl = response_json["data"]["web"]
+
     async def loadAuthTokens(self, username: str, password: str):
+        response_json = await self._account_request(
+            "POST",
+            self.baseurl + "/login/user",
+            json={
+                "product_id": "a123nCqsrQm3vEbt",
+                "system": 2,
+                "system_version": "Android14,SDK:34",
+                "system_number": "GOOGLE_sdk_gphone64_x86_64-userdebug 14 UE1A.230829.050 12077443 dev-keys_sdk_gphone64_x86_64",
+                "app_version": "2.0.9",
+                "account": username,
+                "type": 3,
+                # the app hashes the password twice
+                "password": hashlib.md5(hashlib.md5(password.encode()).hexdigest().encode()).hexdigest(),
+            },
+            headers=self._signed_headers(),
+        )
+        if response_json.get("code") != 0:
+            raise APIInvalidCredentials("Error connecting to api. Invalid username or password.")
+        self._ali_authentication_token = response_json["data"]["user_info"]["ali_authentication_token"]
+        await self._encryption.decodeLoginToken(response_json["data"]["login_token"])
+
+    async def getRecords(self, deviceName: str):
+        """Return the cat list and usage records of the last 7 days."""
+        timestamp = int(time.time())
+        response_json = await self._account_request(
+            "GET",
+            self.baseurl + "/catbox/record",
+            params={
+                "user_id": self._encryption.userid,
+                "device_name": deviceName,
+                "bind_status": 2,
+                "start_time": int((datetime.fromtimestamp(timestamp) - timedelta(days=7)).timestamp()),
+                "end_time": timestamp,
+            },
+            headers={
+                "Request-Id": self._signed_headers()["Request-Id"],
+                "Token": str(await self._encryption.getToken()),
+                "Uid": self._encryption.uid,
+                "Accept-Language": "en",
+            },
+        )
+        if response_json.get("code") != 0:
+            raise APIConnectionError("Error getting records: " + _message(response_json))
+        return response_json["data"]
+
+    # ------------------------------------------------------------------
+    # Alibaba Cloud IoT API gateway
+    # ------------------------------------------------------------------
+
+    def _client(self, domain: str) -> Client:
+        return Client(Config(app_key=self._app_key, app_secret=self._app_secret, domain=domain))
+
+    async def _call(self, func, path: str, headers, body) -> dict[str, Any]:
         try:
-            timestamp = str(int(time.time()))
-            signature_raw = hmac.new(self._app_secret.encode(), (self._app_key + timestamp).encode(), digestmod=hashlib.sha256)
-            signature = base64.b64encode(signature_raw.digest()).decode("utf-8")
-            async with self._session.post(
-                url=self.baseurl + '/login/user',
-                json={
-                    "product_id": "a123nCqsrQm3vEbt",
-                    "system": 2,
-                    "system_version": "Android14,SDK:34",
-                    "system_number": "GOOGLE_sdk_gphone64_x86_64-userdebug 14 UE1A.230829.050 12077443 dev-keys_sdk_gphone64_x86_64",
-                    "app_version": "2.0.9",
-                    "account": username,
-                    "type": 3,
-                    "password": hashlib.md5(hashlib.md5(password.encode()).hexdigest().encode()).hexdigest() #hash twice
-                },
-                headers={
-                "Request-Id": signature,
-                "Appid": self._app_key,
-                "Timestamp": timestamp,
-                "Sign": signature,
-            }) as response:
-                response_json = await response.json()
-                if response_json['code'] != 0:
-                    raise APIAuthError("Error connecting to api. Invalid username or password.")
-                self._ali_authentication_token = response_json['data']['user_info']['ali_authentication_token']
-                await self._encryption.decodeLoginToken(response_json['data']['login_token'])
-        except ClientError as exc:
-            raise APIConnectionError("Error connecting to api.")
+            response = await self.async_executor(func, path, "https", "POST", headers, body, RuntimeOptions())
+            return json.loads(response.body)
+        except Exception as exc:  # the Tea SDK raises plain exceptions
+            raise APIConnectionError(f"Error calling {path}: {type(exc).__name__}") from exc
+
+    async def _iot_request(
+        self,
+        path: str,
+        api_ver: str,
+        params: dict[str, Any],
+        domain: str | None = None,
+        with_token: bool = True,
+    ) -> dict[str, Any]:
+        if with_token and not self.connected:
+            raise APISessionExpired("api not connected")
+        extra = {"iot_token": self._iotToken} if with_token else {}
+        request = CommonParams(api_ver=api_ver, language=self._language, **extra)
+        body = IoTApiRequest(version="1.0", params=params, request=request)
+        client = self._client(domain or self.apiGatewayEndpoint)
+        return await self._call(client.do_request, path, None, body)
+
+    def _check_response(self, response_data: dict[str, Any], what: str) -> None:
+        """Raise the matching error for a failed IoT call."""
+        if response_data.get("code") == 200:
+            return
+        message = _message(response_data)
+        if "identityId is blank" in message or response_data.get("code") == 401:
+            self.connected = False
+            raise APISessionExpired(f"Error {what}: {message}")
+        raise APIConnectionError(f"Error {what}: {message}")
 
     async def _loadRegionData(self):
-        config = Config(
-            app_key=self._app_key,
-            app_secret=self._app_secret,
-            domain="cn-shanghai.api-iot.aliyuncs.com"
+        response_data = await self._iot_request(
+            "/living/account/region/get",
+            "1.0.2",
+            {"authCode": self._ali_authentication_token, "type": "THIRD_AUTHCODE"},
+            domain="cn-shanghai.api-iot.aliyuncs.com",
+            with_token=False,
         )
-        client = Client(config)
-        request = CommonParams(api_ver='1.0.2', language=self._language)
-        body = IoTApiRequest(
-            version="1.0",
-            params={
-                "authCode": self._ali_authentication_token,
-                "type": "THIRD_AUTHCODE"
-            },
-            request=request
-        )
-        response = await self.async_executor(client.do_request,
-            '/living/account/region/get',
-            'https',
-            'POST',
-            None,
-            body,
-            RuntimeOptions()
-        )
-        response_data = json.loads(response.body)
-        if response_data['code'] != 200:
-            raise APIConnectionError("Error loading region data." + response_data['message'])
-        self.oaApiGatewayEndpoint = response_data['data']['oaApiGatewayEndpoint']
-        self.apiGatewayEndpoint = response_data['data']['apiGatewayEndpoint']
-    
+        if response_data.get("code") != 200:
+            raise APIConnectionError("Error loading region data: " + _message(response_data))
+        self.oaApiGatewayEndpoint = response_data["data"]["oaApiGatewayEndpoint"]
+        self.apiGatewayEndpoint = response_data["data"]["apiGatewayEndpoint"]
+
     async def _getVid(self):
-        config = Config(
-            app_key=self._app_key,
-            app_secret=self._app_secret,
-            domain=self.oaApiGatewayEndpoint
-        )
-        client = Client(config)
         body = {
             "request": {
-                "context":{
-                    "appKey": self._app_key
-                },
-                "config":{
-                    "version":0,
-                    "lastModify":0
-                },
-                "device":{}
+                "context": {"appKey": self._app_key},
+                "config": {"version": 0, "lastModify": 0},
+                "device": {},
             }
         }
-        response = await self.async_executor(client.do_request_raw,
-            '/api/prd/connect.json',
-            'https',
-            'POST',
-            None,
-            body,
-            RuntimeOptions()
-        )
-        response_data = json.loads(response.body)
-        if response_data['success'] != 'true':
+        client = self._client(self.oaApiGatewayEndpoint)
+        response_data = await self._call(client.do_request_raw, "/api/prd/connect.json", None, body)
+        if response_data.get("success") != "true":
             raise APIConnectionError("Error getting vid.")
-        if response_data['data']['successful'] != 'true':
-            raise APIConnectionError("Error getting vid: " + response_data['data']['message'])
-        return response_data['data']['vid']
+        if response_data["data"].get("successful") != "true":
+            raise APIConnectionError("Error getting vid: " + _message(response_data))
+        return response_data["data"]["vid"]
 
     async def _getSidByVid(self, vid: str):
-        config = Config(
-            app_key=self._app_key,
-            app_secret=self._app_secret,
-            domain=self.oaApiGatewayEndpoint
-        )
-        client = Client(config)
-        headers = {
-            "Vid":  vid
-        }
         body = {
             "loginByOauthRequest": {
                 "authCode": self._ali_authentication_token,
                 "oauthPlateform": 23,
                 "oauthAppKey": self._app_key,
-                "riskControlInfo":{ }
+                "riskControlInfo": {},
             }
         }
-        response = await self.async_executor(client.do_request_raw,
-            '/api/prd/loginbyoauth.json',
-            'https',
-            'POST',
-            headers,
-            body,
-            RuntimeOptions()
-        )
-        response_data = json.loads(response.body)
-        if response_data['success'] != 'true':
-            raise APIAuthError("Error getting sid: " + response_data['errorMsg'])
-        if response_data['data']['successful'] != 'true':
-            raise APIAuthError("Error getting sid: " + response_data['data']['message'])
-        return response_data['data']['data']['loginSuccessResult']['sid']
+        client = self._client(self.oaApiGatewayEndpoint)
+        response_data = await self._call(client.do_request_raw, "/api/prd/loginbyoauth.json", {"Vid": vid}, body)
+        if response_data.get("success") != "true":
+            raise APIAuthError("Error getting sid: " + _message(response_data, "errorMsg"))
+        if response_data["data"].get("successful") != "true":
+            raise APIAuthError("Error getting sid: " + _message(response_data))
+        return response_data["data"]["data"]["loginSuccessResult"]["sid"]
 
     async def _getIotTokenBySid(self, sid: str):
-        config = Config(
-            app_key=self._app_key,
-            app_secret=self._app_secret,
-            domain=self.apiGatewayEndpoint
+        response_data = await self._iot_request(
+            "/account/createSessionByAuthCode",
+            "1.0.4",
+            {"request": {"authCode": sid, "accountType": "OA_SESSION", "appKey": self._app_key}},
+            with_token=False,
         )
-        client = Client(config)
-        request = CommonParams(api_ver='1.0.4', language=self._language)
-        body = IoTApiRequest(
-            version="1.0",
-            params={
-                "request": {
-                    "authCode": sid,
-                    "accountType": "OA_SESSION",
-                    "appKey": self._app_key
-                }
-            },
-            request=request
-        )
-        response = await self.async_executor(client.do_request,
-            '/account/createSessionByAuthCode',
-            'https',
-            'POST',
-            None,
-            body,
-            RuntimeOptions()
-        )
-        response_data = json.loads(response.body)
-        if response_data['code'] != 200:
+        if response_data.get("code") != 200:
             self.connected = False
-            raise APIAuthError("Error getting iot token: " + response_data['message'])
-        return response_data['data']['iotToken']
+            raise APIAuthError("Error getting iot token: " + _message(response_data))
+        return response_data["data"]["iotToken"]
 
-    async def getProductList(self):
-        if self.connected == False:
-            raise APIConnectionError("api not connected")
-        config = Config(
-            app_key=self._app_key,
-            app_secret=self._app_secret,
-            domain=self.apiGatewayEndpoint
-        )
-        client = Client(config)
-        request = CommonParams(api_ver='1.1.7', language=self._language, iot_token=self._iotToken)
-        body = IoTApiRequest(
-            version="1.0",
-            params={
-                "productStatusEnv": "release"
-            },
-            request=request
-        )
-        response = await self.async_executor(client.do_request,
-            '/thing/productInfo/getByAppKey',
-            'https',
-            'POST',
-            None,
-            body,
-            RuntimeOptions()
-        )
-        response_data = json.loads(response.body)
-        if response_data['code'] != 200:
-            raise APIConnectionError("Error getting product list: " + response_data['message'])
-        return response_data['data']
-
-    async def getDevices(self, pageNo: int = 1, pageSize: int = 20):
-        if self.connected == False:
-            raise APIConnectionError("api not connected")
-        config = Config(
-            app_key=self._app_key,
-            app_secret=self._app_secret,
-            domain=self.apiGatewayEndpoint
-        )
-        client = Client(config)
-        request = CommonParams(api_ver='1.0.8', language=self._language, iot_token=self._iotToken)
-        body = IoTApiRequest(
-            version="1.0",
-            params={
-                "pageSize": pageSize,
-                "thingType": "DEVICE",
-                "nodeType": "DEVICE",
-                "pageNo": pageNo
-            },
-            request=request
-        )
-        response = await self.async_executor(client.do_request,
-            '/uc/listBindingByAccount',
-            'https',
-            'POST',
-            None,
-            body,
-            RuntimeOptions()
-        )
-        response_data = json.loads(response.body)
-        if response_data['code'] != 200:
-            raise APIConnectionError("Error getting devices: " + response_data['message'])
-        return response_data['data']['data']
+    async def getDevices(self) -> list[dict[str, Any]]:
+        """Return every device bound to the account, across all pages."""
+        devices: list[dict[str, Any]] = []
+        for page in range(1, MAX_DEVICE_PAGES + 1):
+            response_data = await self._iot_request(
+                "/uc/listBindingByAccount",
+                "1.0.8",
+                {"pageSize": DEVICE_PAGE_SIZE, "thingType": "DEVICE", "nodeType": "DEVICE", "pageNo": page},
+            )
+            self._check_response(response_data, "getting devices")
+            batch = (response_data.get("data") or {}).get("data") or []
+            devices.extend(batch)
+            if len(batch) < DEVICE_PAGE_SIZE:
+                break
+        return devices
 
     async def getDeviceProperties(self, iotId: str):
-        if self.connected == False:
-            raise APIConnectionError("api not connected")
-        
-        # Debug logging for authentication tokens
-        _LOGGER.debug(f"Getting device properties for iotId: {iotId}")
-        _LOGGER.debug(f"API connected: {self.connected}, iotToken present: {hasattr(self, '_iotToken') and self._iotToken is not None}")
-        
-        config = Config(
-            app_key=self._app_key,
-            app_secret=self._app_secret,
-            domain=self.apiGatewayEndpoint
-        )
-        client = Client(config)
-        request = CommonParams(api_ver='1.0.4', language=self._language, iot_token=self._iotToken)
-        body = IoTApiRequest(
-            version="1.0",
-            params={
-                "iotId": iotId
-            },
-            request=request
-        )
-        # send request
-        response = await self.async_executor(client.do_request,
-            '/thing/properties/get',
-            'https',
-            'POST',
-            None,
-            body,
-            RuntimeOptions()
-        )
-        response_data = json.loads(response.body)
-        if response_data['code'] != 200:
-            # Check for specific authentication errors that should trigger reconnection
-            if "identityId is blank" in response_data['message']:
-                _LOGGER.debug(f"IdentityId error detected, marking API as disconnected for automatic reconnection")
-                self.connected = False
-                raise APIConnectionError("Error getting device properties: " + response_data['message'])
-            else:
-                # For other errors, log as error since they're not automatically recoverable
-                _LOGGER.error(f"API Error - Code: {response_data['code']}, Message: {response_data['message']}")
-                raise APIConnectionError("Error getting device properties: " + response_data['message'])
-        return response_data['data']
+        response_data = await self._iot_request("/thing/properties/get", "1.0.4", {"iotId": iotId})
+        self._check_response(response_data, "getting device properties")
+        return response_data["data"]
 
-    async def setDeviceProperties(self, iotId: str, items: dict[str, any]):
-        if self.connected == False:
-            raise APIConnectionError("api not connected")
-        config = Config(
-            app_key=self._app_key,
-            app_secret=self._app_secret,
-            domain=self.apiGatewayEndpoint
-        )
-        client = Client(config)
-        request = CommonParams(api_ver='1.0.4', language=self._language, iot_token=self._iotToken)
-        body = IoTApiRequest(
-            version="1.0",
-            params={
-                "items": items,
-                "iotId": iotId
-            },
-            request=request
-        )
-        response = await self.async_executor(client.do_request,
-            '/thing/properties/set',
-            'https',
-            'POST',
-            None,
-            body,
-            RuntimeOptions()
-        )
-        response_data = json.loads(response.body)
-        if response_data['code'] != 200:
-            raise APIConnectionError("Error setting device properties.")
+    async def setDeviceProperties(self, iotId: str, items: dict[str, Any]):
+        response_data = await self._iot_request("/thing/properties/set", "1.0.4", {"items": items, "iotId": iotId})
+        self._check_response(response_data, "setting device properties")
 
-    async def _invokeService(self, iotId: str, identifier: str, args: dict[str, any]):
-        if self.connected == False:
-            raise APIConnectionError("api not connected")
-        config = Config(
-            app_key=self._app_key,
-            app_secret=self._app_secret,
-            domain=self.apiGatewayEndpoint
+    async def _invokeService(self, iotId: str, identifier: str, args: dict[str, Any]):
+        response_data = await self._iot_request(
+            "/thing/service/invoke",
+            "1.0.5",
+            {"args": args, "identifier": identifier, "iotId": iotId},
         )
-        client = Client(config)
-        request = CommonParams(api_ver='1.0.5', language=self._language, iot_token=self._iotToken)
-        body = IoTApiRequest(
-            version="1.0",
-            params={
-                "args": args,
-                "identifier": identifier,
-                "iotId": iotId
-            },
-            request=request
-        )
-        response = await self.async_executor(client.do_request,
-            '/thing/service/invoke',
-            'https',
-            'POST',
-            None,
-            body,
-            RuntimeOptions()
-        )
-        response_data = json.loads(response.body)
-        if response_data['code'] != 200:
-            raise APIConnectionError("Error invoking service.")
-    
+        self._check_response(response_data, "invoking service")
+
     async def cleanNow(self, iotId: str):
-        await self._invokeService(iotId, "cleanNow", {"bStartClean":1})
-    
+        await self._invokeService(iotId, "cleanNow", {"bStartClean": 1})
+
     async def sandLeveling(self, iotId: str):
-        await self._invokeService(iotId, "sandLeveling", {"bStartLeveling":1})
-    
-    async def getStatistics(self, deviceName: str):
-        try:
-            timestamp = int(time.time())
-            signature_raw = hmac.new(self._app_secret.encode(), (self._app_key + str(timestamp)).encode(), digestmod=hashlib.sha256)
-            signature = base64.b64encode(signature_raw.digest()).decode("utf-8")
-            async with self._session.get(
-                url=self.baseurl + '/catbox/toilet/statistics',
-                params={
-                    "user_id": self._encryption.userid,
-                    "device_name": deviceName,
-                    "bind_status": 2,
-                    "start_time": int((datetime.fromtimestamp(timestamp) - timedelta(days=7)).timestamp()), #7 days ago
-                    "end_time": timestamp
-                },
-                headers={
-                "Request-Id": signature,
-                "Token": str(await self._encryption.getToken()),
-                "Uid": self._encryption.uid,
-                "Accept-Language": "en"
-            }) as response:
-                response_json = await response.json()
-                if response_json['code'] != 0:
-                    raise APIConnectionError("Error getting statistics: " + response_json['message'])
-                return response_json['data']
-        except ClientError as exc:
-            raise APIConnectionError("Error connecting to api.")
-    
-    async def getRecords(self, deviceName: str):
-        try:
-            timestamp = int(time.time())
-            signature_raw = hmac.new(self._app_secret.encode(), (self._app_key + str(timestamp)).encode(), digestmod=hashlib.sha256)
-            signature = base64.b64encode(signature_raw.digest()).decode("utf-8")
-            async with self._session.get(
-                url=self.baseurl + '/catbox/record',
-                params={
-                    "user_id": self._encryption.userid,
-                    "device_name": deviceName,
-                    "bind_status": 2,
-                    "start_time": int((datetime.fromtimestamp(timestamp) - timedelta(days=7)).timestamp()), #7 days ago
-                    "end_time": timestamp
-                },
-                headers={
-                "Request-Id": signature,
-                "Token": str(await self._encryption.getToken()),
-                "Uid": self._encryption.uid,
-                "Accept-Language": "en"
-            }) as response:
-                response_json = await response.json()
-                if response_json['code'] != 0:
-                    raise APIConnectionError("Error getting statistics: " + response_json['message'])
-                return response_json['data']
-        except ClientError as exc:
-            raise APIConnectionError("Error connecting to api.")
-
-class APIAuthError(Exception):
-    """Exception class for auth error."""
-
-class APIConnectionError(Exception):
-    """Exception class for connection error."""
+        await self._invokeService(iotId, "sandLeveling", {"bStartLeveling": 1})

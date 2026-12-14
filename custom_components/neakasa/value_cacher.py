@@ -1,9 +1,6 @@
-from dataclasses import dataclass, field
+import asyncio
 from datetime import timedelta, datetime, timezone
-import logging
 from typing import Optional, Any, Awaitable, Callable
-
-_LOGGER = logging.getLogger(__name__)
 
 class ValueCacher:
     def __init__(self, refresh_after: Optional[timedelta], discard_after: Optional[timedelta]):
@@ -12,10 +9,7 @@ class ValueCacher:
         self._manually_marked_stale = False
         self._value: Optional[Any] = None
         self._last_update: Optional[datetime] = None
-        # concurrency
-        import asyncio
         self._lock = asyncio.Lock()
-        self._inflight = None  # asyncio.Task | None
 
     def set(self, value: Any) -> None:
         self._value = value
@@ -51,36 +45,26 @@ class ValueCacher:
         return self._value
 
     async def get_or_update(self, update_func: Callable[[], Awaitable[Any]]) -> Any:
-        # fast path
+        """Return the cached value, refreshing it first if it is stale.
+
+        Concurrent callers share one refresh: the lock is held while fetching,
+        so the others find the fresh value when they get the lock. If the
+        refresh fails, a value that is not yet discarded is returned instead.
+        """
         current = self.value_if_not_stale()
         if current is not None:
             return current
 
         async with self._lock:
-            # re-check under lock
             current = self.value_if_not_stale()
             if current is not None:
                 return current
-
-            if self._inflight is not None:
-                try:
-                    return await self._inflight
-                except Exception as err:
-                    fallback = self.value_if_not_discarded()
-                    if fallback is not None:
-                        return fallback
-                    raise
-
-            loop = __import__("asyncio").get_running_loop()
-            self._inflight = loop.create_task(update_func())
             try:
-                result = await self._inflight
-                self.set(result)
-                return result
-            except Exception as err:
+                result = await update_func()
+            except Exception:
                 fallback = self.value_if_not_discarded()
                 if fallback is not None:
                     return fallback
                 raise
-            finally:
-                self._inflight = None
+            self.set(result)
+            return result
