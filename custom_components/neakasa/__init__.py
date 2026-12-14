@@ -1,194 +1,169 @@
+"""The Neakasa integration: one config entry per account, one device per litter box."""
+
 from __future__ import annotations
 
 import asyncio
-import hashlib
-from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Dict
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryNotReady
-from homeassistant.helpers.device_registry import DeviceEntry
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.const import CONF_PASSWORD, CONF_USERNAME, Platform
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 
-from .const import DOMAIN, _LOGGER
+from .account import NeakasaAccount, account_unique_id
+from .api import APIAuthError, APIConnectionError, APIInvalidCredentials
+from .const import _LOGGER, DOMAIN
 from .coordinator import NeakasaCoordinator
-from .api import NeakasaAPI
 
 PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.SWITCH, Platform.BUTTON]
 
 
 @dataclass
-class RuntimeData:
-    """Class to hold your data."""
+class NeakasaRuntimeData:
+    """Runtime data of a config entry."""
 
-    coordinator: DataUpdateCoordinator
-    cancel_update_listener: Callable
-
-
-# Global shared API instances and locks, keyed per set of credentials. The key
-# holds a hash of the password rather than the password itself, so entries with
-# different passwords for one account never silently share a session.
-_shared_apis: Dict[str, NeakasaAPI] = {}
-_shared_locks: Dict[str, asyncio.Lock] = {}
+    account: NeakasaAccount
+    coordinators: dict[str, NeakasaCoordinator]
 
 
-def _credentials_key(username: str, password: str) -> str:
-    password_hash = hashlib.sha256(password.encode()).hexdigest()
-    return f"{username.strip().lower()}:{password_hash}"
+type NeakasaConfigEntry = ConfigEntry[NeakasaRuntimeData]
 
 
-def mask_username(username: str) -> str:
-    """Return a masked form of the account name that is safe to write to logs."""
-    name, sep, domain = username.partition("@")
-    masked = (name[:1] + "***") if name else "***"
-    return f"{masked}{sep}{domain}"
+async def async_setup_entry(hass: HomeAssistant, entry: NeakasaConfigEntry) -> bool:
+    """Set up all litter boxes of a Neakasa account."""
+    account = NeakasaAccount(hass, entry.data[CONF_USERNAME], entry.data[CONF_PASSWORD])
+    try:
+        devices = await account.async_get_litter_boxes()
+    except APIInvalidCredentials as err:
+        raise ConfigEntryAuthFailed("The Neakasa cloud rejected the username or password") from err
+    except (APIAuthError, APIConnectionError) as err:
+        raise ConfigEntryNotReady(f"Could not reach the Neakasa cloud: {type(err).__name__}") from err
 
-
-def _get_lock(key: str) -> asyncio.Lock:
-    # Locks are never removed: deleting a lock that another coroutine holds or
-    # waits on would let a second, concurrent login start with a new lock.
-    lock = _shared_locks.get(key)
-    if lock is None:
-        lock = _shared_locks[key] = asyncio.Lock()
-    return lock
-
-
-async def get_shared_api(
-    hass: HomeAssistant,
-    username: str,
-    password: str,
-    stale: NeakasaAPI | None = None,
-) -> NeakasaAPI:
-    """Get or create a shared API instance for the given credentials.
-
-    ``stale`` is an instance the caller saw fail. It is dropped only if it is
-    still the cached one, so when several devices fail at once the first one
-    logs in again and the others reuse that fresh session.
-    """
-    key = _credentials_key(username, password)
-    masked = mask_username(username)
-
-    # Use lock to prevent concurrent authentication attempts
-    async with _get_lock(key):
-        api = _shared_apis.get(key)
-        if api is not None:
-            if stale is not None and api is stale:
-                _LOGGER.debug("Dropping failed shared API instance for %s", masked)
-                del _shared_apis[key]
-            elif api.connected and getattr(api, "_iotToken", None):
-                _LOGGER.debug("Reusing existing shared API instance for %s", masked)
-                return api
-            else:
-                _LOGGER.debug("Clearing invalid API instance for %s", masked)
-                del _shared_apis[key]
-
-        # Create new API instance
-        session = async_get_clientsession(hass)
-        api = NeakasaAPI(session, hass.async_add_executor_job)
-
-        try:
-            _LOGGER.debug("Authenticating new shared API instance for %s", masked)
-            await api.connect(username, password)
-        except Exception as e:
-            # Only the exception type: its message can carry text from the server.
-            _LOGGER.error(
-                "Failed to authenticate shared API for %s (%s)", masked, type(e).__name__
-            )
-            raise
-        _shared_apis[key] = api
-        _LOGGER.debug("Successfully authenticated shared API instance for %s", masked)
-        return api
-
-
-async def clear_shared_api(username: str, password: str) -> None:
-    """Drop the shared API instance for the given credentials (the lock is kept)."""
-    key = _credentials_key(username, password)
-    # Take the lock so a login that is still running cannot store its instance
-    # after the cache has been cleared.
-    async with _get_lock(key):
-        _shared_apis.pop(key, None)
-
-
-async def force_reconnect_api(
-    hass: HomeAssistant, username: str, password: str, stale: NeakasaAPI | None
-) -> NeakasaAPI:
-    """Reconnect after ``stale`` failed, unless another caller already has."""
-    return await get_shared_api(hass, username, password, stale=stale)
-
-
-async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> bool:
-    """Set up Example Integration from a config entry."""
-
-    hass.data.setdefault(DOMAIN, {})
-
-    # Initialise the coordinator that manages data updates from your api.
-    # This is defined in coordinator.py
-    coordinator = NeakasaCoordinator(hass, config_entry)
-
-    # Perform an initial data load from api.
-    # async_config_entry_first_refresh() is special in that it does not log errors if it fails
-    await coordinator.async_config_entry_first_refresh()
-
-    # Test to see if api initialised correctly, else raise ConfigNotReady to make HA retry setup
-    # The API connection is now handled by the shared API manager
-    # We'll let the coordinator handle any connection issues during data updates
-
-    # Initialise a listener for config flow options changes.
-    # See config_flow for defining an options setting that shows up as configure on the integration.
-    cancel_update_listener = config_entry.add_update_listener(_async_update_listener)
-
-    # Add the coordinator and update listener to hass data to make
-    hass.data[DOMAIN][config_entry.entry_id] = RuntimeData(
-        coordinator, cancel_update_listener
+    coordinators = {
+        device["iotId"]: NeakasaCoordinator(hass, entry, account, device) for device in devices
+    }
+    await asyncio.gather(
+        *(coordinator.async_config_entry_first_refresh() for coordinator in coordinators.values())
     )
 
-    # Setup platforms (based on the list of entity types in PLATFORMS defined above)
-    # This calls the async_setup method in each of your entity type files.
-    await hass.config_entries.async_forward_entry_setups(config_entry, PLATFORMS);
-
-    # Return true to denote a successful setup.
+    entry.runtime_data = NeakasaRuntimeData(account, coordinators)
+    entry.async_on_unload(entry.add_update_listener(_async_update_listener))
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
 
-async def _async_update_listener(hass: HomeAssistant, config_entry):
-    """Handle config options update."""
-    # Reload the integration when the options change.
-    await hass.config_entries.async_reload(config_entry.entry_id)
+async def _async_update_listener(hass: HomeAssistant, entry: NeakasaConfigEntry) -> None:
+    """Reload when the options (polling interval) change."""
+    await hass.config_entries.async_reload(entry.entry_id)
 
 
-async def async_unload_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: NeakasaConfigEntry) -> bool:
     """Unload a config entry."""
-    # This is called when you remove your integration or shutdown HA.
-    # If you have created any custom services, they need to be removed here too.
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
-    # Remove the config options update listener
-    hass.data[DOMAIN][config_entry.entry_id].cancel_update_listener()
 
-    # Unload platforms
-    unload_ok = await hass.config_entries.async_unload_platforms(
-        config_entry, PLATFORMS
+async def async_remove_config_entry_device(
+    hass: HomeAssistant, entry: NeakasaConfigEntry, device_entry: dr.DeviceEntry
+) -> bool:
+    """Allow removing a device that is no longer on the account."""
+    return not any(
+        identifier[0] == DOMAIN and identifier[1] in entry.runtime_data.coordinators
+        for identifier in device_entry.identifiers
     )
 
-    # Remove the config entry from the hass data object.
-    if unload_ok:
-        # Get coordinator info before removing the entry
-        coordinator = hass.data[DOMAIN][config_entry.entry_id].coordinator
-        key = _credentials_key(coordinator.username, coordinator.password)
 
-        # Remove the entry from hass data
-        hass.data[DOMAIN].pop(config_entry.entry_id)
+# ----------------------------------------------------------------------
+# Migration from version 1 (one entry per device) to 2 (one per account)
+# ----------------------------------------------------------------------
 
-        # Only clear the shared API if no other device uses the same credentials
-        other_devices_using_creds = any(
-            _credentials_key(rd.coordinator.username, rd.coordinator.password) == key
-            for rd in hass.data[DOMAIN].values()
-        )
-        if not other_devices_using_creds:
-            await clear_shared_api(coordinator.username, coordinator.password)
 
-    # Return that unloading was successful.
-    return unload_ok
+def _is_v1_entry_of(entry: ConfigEntry, account_id: str) -> bool:
+    return (
+        entry.version == 1
+        and CONF_USERNAME in entry.data
+        and account_unique_id(entry.data[CONF_USERNAME]) == account_id
+    )
+
+
+@callback
+def _move_registry_entries(hass: HomeAssistant, source: ConfigEntry, target: ConfigEntry) -> None:
+    """Re-home the devices and entities of ``source`` under ``target``.
+
+    Entity ids, unique ids and history are kept; only the owning entry changes.
+    """
+    entity_registry = er.async_get(hass)
+    for entity in er.async_entries_for_config_entry(entity_registry, source.entry_id):
+        entity_registry.async_update_entity(entity.entity_id, config_entry_id=target.entry_id)
+
+    device_registry = dr.async_get(hass)
+    for device in dr.async_entries_for_config_entry(device_registry, source.entry_id):
+        # Two calls: some HA versions lose the added entry when both are
+        # given at once, and removing first would delete the device.
+        device_registry.async_update_device(device.id, add_config_entry_id=target.entry_id)
+        device_registry.async_update_device(device.id, remove_config_entry_id=source.entry_id)
+
+
+_MERGED_ENTRIES = f"{DOMAIN}_merged_entries"
+
+
+@callback
+def _schedule_removal(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Remove a merged entry once, even if both it and the account entry ask."""
+    pending: set[str] = hass.data.setdefault(_MERGED_ENTRIES, set())
+    if entry.entry_id in pending:
+        return
+    pending.add(entry.entry_id)
+    hass.async_create_task(hass.config_entries.async_remove(entry.entry_id))
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Merge the per-device entries of an account into one entry per account.
+
+    The first entry of an account to migrate becomes the account entry and
+    takes over the devices and entities of the account's other entries, which
+    are then removed. Everything in this function before the first await runs
+    without interruption, so two entries of one account never both become the
+    account entry.
+    """
+    if entry.version > 2:
+        return False
+    if entry.version == 2:
+        return True
+
+    username = entry.data[CONF_USERNAME]
+    account_id = account_unique_id(username)
+    entries = hass.config_entries.async_entries(DOMAIN)
+
+    primary = next(
+        (other for other in entries if other.version == 2 and other.unique_id == account_id),
+        None,
+    )
+    if primary is not None:
+        # Another entry of this account already migrated: hand over and go.
+        if entry.entry_id in hass.data.get(_MERGED_ENTRIES, set()):
+            return False
+        _LOGGER.info("Merging Neakasa entry %s into the account entry %s", entry.title, primary.title)
+        _move_registry_entries(hass, entry, primary)
+        _schedule_removal(hass, entry)
+        return False
+
+    # Disabled entries are left alone; they merge once they are enabled.
+    siblings = [
+        other
+        for other in entries
+        if other is not entry and _is_v1_entry_of(other, account_id) and other.disabled_by is None
+    ]
+    hass.config_entries.async_update_entry(
+        entry,
+        title=username,
+        unique_id=account_id,
+        data={CONF_USERNAME: username, CONF_PASSWORD: entry.data[CONF_PASSWORD]},
+        version=2,
+    )
+    for sibling in siblings:
+        _LOGGER.info("Merging Neakasa entry %s into the account entry %s", sibling.title, entry.title)
+        _move_registry_entries(hass, sibling, entry)
+        _schedule_removal(hass, sibling)
+    return True

@@ -117,6 +117,18 @@ restart Home Assistant.
 From the Home Assistant front page go to `Configuration` and then select `Devices & Services` from the list.
 Use the `Add Integration` button in the bottom right to add a new integration called `Neakasa`.
 
+Sign in with your Neakasa account. Every litter box on the account is added as its own device.
+When a litter box is added to the account later, reload the integration to pick it up.
+
+### Options
+
+The polling interval (default 60 seconds) can be changed with the `Configure` button of the integration.
+
+### Upgrading from 1.x
+
+Version 1.x created one integration entry per litter box. On upgrade, the entries of the same account are
+merged into a single account entry automatically. Entity IDs, names and history are kept.
+
 ## Troubleshooting Tips / Known Issues
 
 1. When you discover  that the mobile app is starting over and over, beginning again with the login steps, then you should use this HA integration with a different account than with the app. Create a second account and use the share function in the app - simply share the device with the second account

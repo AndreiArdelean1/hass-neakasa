@@ -27,32 +27,30 @@ async def async_setup_entry(
 ):
     """Set up the Sensors."""
     # This gets the data update coordinator from hass.data as specified in your __init__.py
-    coordinator: NeakasaCoordinator = hass.data[DOMAIN][
-        config_entry.entry_id
-    ].coordinator
+    for coordinator in config_entry.runtime_data.coordinators.values():
 
-    device_info = DeviceInfo(
-        name=coordinator.devicename,
-        manufacturer="Neakasa",
-        identifiers={(DOMAIN, coordinator.deviceid)}
-    )
+        device_info = DeviceInfo(
+            name=coordinator.devicename,
+            manufacturer="Neakasa",
+            identifiers={(DOMAIN, coordinator.deviceid)}
+        )
 
-    # Enumerate all the sensors in your data value from your DataUpdateCoordinator and add an instance of your sensor class
-    # to a list for each one.
-    # This maybe different in your specific case, depending on how your data is structured
-    sensors = [
-        NeakasaSwitch(coordinator, device_info, translation="auto_clean", key="cleanCfg", subkey="active", icon="mdi:vacuum"),
-        NeakasaSwitch(coordinator, device_info, translation="young_cat_mode", key="youngCatMode", visible=False, icon="mdi:cat"),
-        NeakasaSwitch(coordinator, device_info, translation="child_lock", key="childLockOnOff", icon="mdi:lock-alert"),
-        NeakasaSwitch(coordinator, device_info, translation="auto_bury", key="autoBury", icon="mdi:window-closed"),
-        NeakasaSwitch(coordinator, device_info, translation="auto_level", key="autoLevel", icon="mdi:spirit-level"),
-        NeakasaSwitch(coordinator, device_info, translation="silent_mode", key="silentMode", icon="mdi:volume-off"),
-        NeakasaSwitch(coordinator, device_info, translation="auto_recovery", key="autoForceInit", visible=False, icon="mdi:alert-outline"),
-        NeakasaSwitch(coordinator, device_info, translation="unstoppable_cycle", key="bIntrptRangeDet", icon="mdi:cached")
-    ]
+        # Enumerate all the sensors in your data value from your DataUpdateCoordinator and add an instance of your sensor class
+        # to a list for each one.
+        # This maybe different in your specific case, depending on how your data is structured
+        sensors = [
+            NeakasaSwitch(coordinator, device_info, translation="auto_clean", key="cleanCfg", subkey="active", icon="mdi:vacuum"),
+            NeakasaSwitch(coordinator, device_info, translation="young_cat_mode", key="youngCatMode", visible=False, icon="mdi:cat"),
+            NeakasaSwitch(coordinator, device_info, translation="child_lock", key="childLockOnOff", icon="mdi:lock-alert"),
+            NeakasaSwitch(coordinator, device_info, translation="auto_bury", key="autoBury", icon="mdi:window-closed"),
+            NeakasaSwitch(coordinator, device_info, translation="auto_level", key="autoLevel", icon="mdi:spirit-level"),
+            NeakasaSwitch(coordinator, device_info, translation="silent_mode", key="silentMode", icon="mdi:volume-off"),
+            NeakasaSwitch(coordinator, device_info, translation="auto_recovery", key="autoForceInit", visible=False, icon="mdi:alert-outline"),
+            NeakasaSwitch(coordinator, device_info, translation="unstoppable_cycle", key="bIntrptRangeDet", icon="mdi:cached")
+        ]
 
-    # Create the sensors.
-    async_add_entities(sensors)
+        # Create the sensors.
+        async_add_entities(sensors)
 
 class NeakasaSwitch(CoordinatorEntity):
     

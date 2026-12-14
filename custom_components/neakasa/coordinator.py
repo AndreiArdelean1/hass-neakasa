@@ -4,12 +4,6 @@ import logging
 from typing import Optional, Any, Awaitable, Callable
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import (
-    CONF_DEVICE_ID,
-    CONF_FRIENDLY_NAME,
-    CONF_USERNAME,
-    CONF_PASSWORD,
-)
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -17,7 +11,8 @@ from datetime import datetime
 
 from .api import NeakasaAPI, APIAuthError, APIConnectionError
 from .value_cacher import ValueCacher
-from .const import DOMAIN, _LOGGER
+from .account import NeakasaAccount
+from .const import CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN, _LOGGER
 
 @dataclass
 class NeakasaAPIData:
@@ -47,16 +42,13 @@ class NeakasaCoordinator(DataUpdateCoordinator):
 
     data: NeakasaAPIData
 
-    def __init__(self, hass: HomeAssistant, config_entry: ConfigEntry) -> None:
-        """Initialize coordinator."""
+    def __init__(self, hass: HomeAssistant, config_entry: ConfigEntry, account: NeakasaAccount, device: dict[str, Any]) -> None:
+        """Initialize coordinator for one litter box of the account."""
 
-        # Set variables from values entered in config flow setup
-        self.deviceid = config_entry.data[CONF_DEVICE_ID]
-        self.devicename = config_entry.data[CONF_FRIENDLY_NAME]
-        self.username = config_entry.data[CONF_USERNAME]
-        self.password = config_entry.data[CONF_PASSWORD]
-
-        self._deviceName = None
+        self.account = account
+        self.deviceid = device["iotId"]
+        self.devicename = device.get("deviceName") or self.deviceid
+        self._deviceName = device.get("deviceName")
         self.lastUseDate = None
 
         self._recordsCache = ValueCacher(refresh_after=timedelta(minutes=30), discard_after=timedelta(hours=4))
@@ -66,11 +58,14 @@ class NeakasaCoordinator(DataUpdateCoordinator):
         super().__init__(
             hass,
             _LOGGER,
-            name=f"{DOMAIN} ({config_entry.unique_id})",
+            config_entry=config_entry,
+            name=f"{DOMAIN} ({self.deviceid})",
             # Method to call on every update interval.
             update_method=self.async_update_data,
             # Polling interval. Will only be polled if there are subscribers.
-            update_interval=timedelta(seconds=60),
+            update_interval=timedelta(
+                seconds=config_entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
+            ),
         )
 
         # API will be obtained from the shared manager when needed
@@ -78,16 +73,14 @@ class NeakasaCoordinator(DataUpdateCoordinator):
         
 
     async def setProperty(self, key: str, value: Any):
-        from . import get_shared_api
-        api = await get_shared_api(self.hass, self.username, self.password)
+        api = await self.account.async_get_api()
         await api.setDeviceProperties(self.deviceid, {key: value})
         #update data
         setattr(self.data, key, value)
         self.async_set_updated_data(self.data)
 
     async def invokeService(self, service: str):
-        from . import get_shared_api
-        api = await get_shared_api(self.hass, self.username, self.password)
+        api = await self.account.async_get_api()
         match service:
             case 'clean':
                 return await api.cleanNow(self.deviceid)
@@ -100,8 +93,7 @@ class NeakasaCoordinator(DataUpdateCoordinator):
             return self._deviceName
 
         """get deviceName by iotId"""
-        from . import get_shared_api
-        api = await get_shared_api(self.hass, self.username, self.password)
+        api = await self.account.async_get_api()
         devices = await api.getDevices()
         devices = list(filter(lambda devices: devices['iotId'] == self.deviceid, devices))
         if(len(devices) == 0):
@@ -113,16 +105,14 @@ class NeakasaCoordinator(DataUpdateCoordinator):
     async def _getRecords(self):
         async def fetch():
             deviceName = await self._getDeviceName()
-            from . import get_shared_api
-            api = await get_shared_api(self.hass, self.username, self.password)
+            api = await self.account.async_get_api()
             return await api.getRecords(deviceName)
 
         return await self._recordsCache.get_or_update(fetch)
 
     async def _getDeviceProperties(self):
         async def fetch():
-            from . import get_shared_api
-            api = await get_shared_api(self.hass, self.username, self.password)
+            api = await self.account.async_get_api()
             # Remember the instance in use so a reconnect drops only this one.
             self.api = api
             return await api.getDeviceProperties(self.deviceid)
@@ -177,8 +167,7 @@ class NeakasaCoordinator(DataUpdateCoordinator):
             _LOGGER.warning(f"Authentication error for device {self.devicename}, attempting to reconnect: {err}")
             try:
                 # Force reconnection of the API
-                from . import force_reconnect_api
-                api = await force_reconnect_api(self.hass, self.username, self.password, self.api)
+                api = await self.account.async_get_api(stale=self.api)
                 _LOGGER.info(f"Successfully reconnected API for device {self.devicename}")
                 # Retry the data fetch after reconnection
                 devicedata = await api.getDeviceProperties(self.deviceid)
@@ -218,8 +207,7 @@ class NeakasaCoordinator(DataUpdateCoordinator):
                 _LOGGER.debug(f"IdentityId error for device {self.devicename}, attempting automatic reconnection")
                 try:
                     # Clear the shared API to force a fresh connection
-                    from . import force_reconnect_api
-                    api = await force_reconnect_api(self.hass, self.username, self.password, self.api)
+                    api = await self.account.async_get_api(stale=self.api)
                     _LOGGER.debug(f"Successfully reconnected API for device {self.devicename}")
                     # Retry the data fetch after reconnection
                     devicedata = await api.getDeviceProperties(self.deviceid)
