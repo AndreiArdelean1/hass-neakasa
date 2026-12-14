@@ -18,9 +18,10 @@
             }
         },
         "abort": {
-            "connenction": "Error during connection.",
+            "connection": "Error during connection.",
             "authentication": "Error during authentication.",
-            "unknown": "Unknown Error"
+            "unknown": "Unknown Error",
+            "no_devices_found": "No Neakasa litter box was found on this account."
         }
     },
     "entity": {

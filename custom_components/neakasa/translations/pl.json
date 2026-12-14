@@ -18,9 +18,10 @@
             }
         },
         "abort": {
-            "connenction": "Błąd połączenia.",
+            "connection": "Błąd połączenia.",
             "authentication": "Błąd uwierzytelnienia.",
-            "unknown": "Nieznany błąd."
+            "unknown": "Nieznany błąd.",
+            "no_devices_found": "Na tym koncie nie znaleziono kuwety Neakasa."
         }
     },
     "entity": {

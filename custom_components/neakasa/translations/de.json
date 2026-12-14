@@ -18,9 +18,10 @@
             }
         },
         "abort": {
-            "connenction": "Fehler bei dem Verbindungsaufbau.",
+            "connection": "Fehler bei dem Verbindungsaufbau.",
             "authentication": "Fehler bei der Authentifizierung.",
-            "unknown": "Unbekannter Fehler."
+            "unknown": "Unbekannter Fehler.",
+            "no_devices_found": "Auf diesem Konto wurde keine Neakasa-Katzentoilette gefunden."
         }
     },
     "entity": {
@@ -38,9 +39,6 @@
             }
         },
         "sensor": {
-            "auto_clean": {
-                "name": "Automatische Reinigung"
-            },
             "cat_sensor": {
                 "name": "Katze {name}"
             },
@@ -88,6 +86,9 @@
             }
         },
         "switch": {
+            "auto_clean": {
+                "name": "Automatische Reinigung"
+            },
             "young_cat_mode": {
                 "name": "Kätzchen Modus"
             },
