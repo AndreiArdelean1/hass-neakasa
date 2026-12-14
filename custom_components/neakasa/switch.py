@@ -81,13 +81,13 @@ class NeakasaSwitch(CoordinatorEntity):
     async def _set_state(self, state: int):
         """Helper to set device state."""
         if self.data_subkey is None:
-            await self.coordinator.setProperty(self.data_key, state)
+            await self.coordinator.async_set_property(self.data_key, state)
             return
 
         value = getattr(self.coordinator.data, self.data_key, None)
         value[self.data_subkey] = state
 
-        await self.coordinator.setProperty(self.data_key, value)
+        await self.coordinator.async_set_property(self.data_key, value)
 
     @property
     def is_on(self) -> bool:

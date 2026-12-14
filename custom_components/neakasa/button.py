@@ -66,4 +66,4 @@ class NeakasaButton(CoordinatorEntity):
         self.async_write_ha_state()
 
     async def _async_press_action(self) -> None:
-        await self.coordinator.invokeService(self.service_key)
+        await self.coordinator.async_invoke_service(self.service_key)
