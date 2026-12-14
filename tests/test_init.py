@@ -15,6 +15,13 @@ from custom_components.neakasa.const import DOMAIN
 from .conftest import PASSWORD, USERNAME, FakeAPI
 
 
+def _device_entries(device) -> set[str]:
+    """The config entries of a device: one since HA 2026.10, a set before."""
+    if hasattr(device, "config_entry_id"):
+        return {device.config_entry_id}
+    return set(device.config_entries)
+
+
 def _v1_entry(device_id: str, name: str, username: str = USERNAME, password: str = PASSWORD) -> MockConfigEntry:
     return MockConfigEntry(
         domain=DOMAIN,
@@ -113,7 +120,7 @@ async def test_migration_merges_entries_of_one_account(hass: HomeAssistant, clou
         assert entity.config_entry_id == first.entry_id
         assert hass.states.get(entity_id).state == "80"
         device = device_registry.async_get(entity.device_id)
-        assert device.config_entries == {first.entry_id}
+        assert _device_entries(device) == {first.entry_id}
 
 
 async def test_one_offline_litter_box_does_not_block_the_others(hass: HomeAssistant, cloud) -> None:
@@ -177,5 +184,5 @@ async def test_migration_keeps_a_disabled_entry_disabled(hass: HomeAssistant, cl
     assert moved.config_entry_id == first.entry_id
     assert moved.disabled_by is er.RegistryEntryDisabler.USER
     device = device_registry.async_get(device.id)
-    assert device.config_entries == {first.entry_id}
+    assert _device_entries(device) == {first.entry_id}
     assert device.disabled_by is dr.DeviceEntryDisabler.USER
