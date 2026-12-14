@@ -17,13 +17,18 @@ jobs:
     steps:
       - name: Checkout the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Get integration information
         id: information
         run: |
-          name=$(find custom_components/ -type d -maxdepth 1 | tail -n 1 | cut -d "/" -f2)
+          name=$(find custom_components -mindepth 1 -maxdepth 1 -type d -printf "%f\n")
+          if [ "$(printf '%s\n' "$name" | wc -l)" -ne 1 ] || [ -z "$name" ]; then
+            echo "Expected exactly one integration in custom_components, found: $name" >&2
+            exit 1
+          fi
           echo "name=$name" >> $GITHUB_OUTPUT
       - name: Adjust version number
-        if: ${{ github.event_name == 'release' }}
         shell: bash
         env:
           TAG_NAME: ${{ github.event.release.tag_name }}
@@ -39,8 +44,13 @@ jobs:
           cd "$GITHUB_WORKSPACE/custom_components/$INTEGRATION"
           zip "$INTEGRATION.zip" -r ./
       - name: Upload the zipfile as a release asset
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
-        if: ${{ github.event_name == 'release' }}
-        with:
-          files: ${{ github.workspace }}/custom_components/${{ steps.information.outputs.name }}/${{ steps.information.outputs.name }}.zip
-          tag_name: ${{ github.event.release.tag_name }}
+        # gh is preinstalled on the runner, so no third-party action needs
+        # the write token.
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.event.release.tag_name }}
+          INTEGRATION: ${{ steps.information.outputs.name }}
+        run: |
+          gh release upload "$TAG_NAME" "custom_components/$INTEGRATION/$INTEGRATION.zip" \
+            --repo "$GITHUB_REPOSITORY" --clobber

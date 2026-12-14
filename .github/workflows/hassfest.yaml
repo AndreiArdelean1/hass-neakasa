@@ -2,16 +2,20 @@ name: Validate with hassfest
 
 on:
   push:
+    branches: [develop]
   pull_request:
   schedule:
-    - cron:  '0 0 * * *'
+    # Catches new Home Assistant requirements between pushes.
+    - cron: "0 0 * * *"
 
 permissions:
   contents: read
 
 jobs:
   validate:
-    runs-on: "ubuntu-latest"
+    runs-on: ubuntu-latest
     steps:
-        - uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1" # v7.0.1
-        - uses: "home-assistant/actions/hassfest@9e9565e68f5a70d874202871f4c4064d23814235" # master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: home-assistant/actions/hassfest@9e9565e68f5a70d874202871f4c4064d23814235 # master
