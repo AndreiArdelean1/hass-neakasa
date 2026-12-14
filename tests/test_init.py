@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
-from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import CONF_DEVICE_ID, CONF_FRIENDLY_NAME, CONF_PASSWORD, CONF_USERNAME
+from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
+from homeassistant.const import CONF_DEVICE_ID, CONF_FRIENDLY_NAME, CONF_PASSWORD, CONF_USERNAME, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.neakasa.api import APIConnectionError
 from custom_components.neakasa.const import DOMAIN
 
-from .conftest import PASSWORD, USERNAME
+from .conftest import PASSWORD, USERNAME, FakeAPI
 
 
 def _v1_entry(device_id: str, name: str, username: str = USERNAME, password: str = PASSWORD) -> MockConfigEntry:
@@ -113,3 +114,68 @@ async def test_migration_merges_entries_of_one_account(hass: HomeAssistant, clou
         assert hass.states.get(entity_id).state == "80"
         device = device_registry.async_get(entity.device_id)
         assert device.config_entries == {first.entry_id}
+
+
+async def test_one_offline_litter_box_does_not_block_the_others(hass: HomeAssistant, cloud) -> None:
+    original = FakeAPI.getDeviceProperties
+
+    async def box_two_offline(self, iot_id):
+        if iot_id == "iot-2":
+            raise APIConnectionError("device offline")
+        return await original(self, iot_id)
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=2,
+        unique_id=USERNAME.lower(),
+        data={CONF_USERNAME: USERNAME, CONF_PASSWORD: PASSWORD},
+    )
+    entry.add_to_hass(hass)
+    FakeAPI.getDeviceProperties = box_two_offline
+    try:
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        assert entry.state is ConfigEntryState.LOADED
+        assert hass.states.get("sensor.box_one_cat_litter_level").state == "80"
+        assert hass.states.get("sensor.box_two_cat_litter_level").state == STATE_UNAVAILABLE
+    finally:
+        FakeAPI.getDeviceProperties = original
+
+    # box two comes back on a later poll
+    await entry.runtime_data.coordinators["iot-2"].async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.box_two_cat_litter_level").state == "80"
+
+
+async def test_migration_keeps_a_disabled_entry_disabled(hass: HomeAssistant, cloud) -> None:
+    first = _v1_entry("iot-1", "box-one")
+    disabled = _v1_entry("iot-2", "box-two")
+    disabled.disabled_by = ConfigEntryDisabler.USER
+    first.add_to_hass(hass)
+    disabled.add_to_hass(hass)
+
+    device_registry = dr.async_get(hass)
+    entity_registry = er.async_get(hass)
+    device = device_registry.async_get_or_create(
+        config_entry_id=disabled.entry_id, identifiers={(DOMAIN, "iot-2")}, name="box-two"
+    )
+    device_registry.async_update_device(device.id, disabled_by=dr.DeviceEntryDisabler.CONFIG_ENTRY)
+    entity = entity_registry.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        "iot-2-sand_percent",
+        config_entry=disabled,
+        device_id=device.id,
+        disabled_by=er.RegistryEntryDisabler.CONFIG_ENTRY,
+    )
+
+    await hass.config_entries.async_setup(first.entry_id)
+    await hass.async_block_till_done()
+
+    assert hass.config_entries.async_entries(DOMAIN) == [first]
+    moved = entity_registry.async_get(entity.entity_id)
+    assert moved.config_entry_id == first.entry_id
+    assert moved.disabled_by is er.RegistryEntryDisabler.USER
+    device = device_registry.async_get(device.id)
+    assert device.config_entries == {first.entry_id}
+    assert device.disabled_by is dr.DeviceEntryDisabler.USER

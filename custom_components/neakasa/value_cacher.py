@@ -46,12 +46,17 @@ class ValueCacher:
                 return None
         return self._value
 
-    async def get_or_update(self, update_func: Callable[[], Awaitable[Any]]) -> Any:
+    async def get_or_update(
+        self,
+        update_func: Callable[[], Awaitable[Any]],
+        reraise: tuple[type[BaseException], ...] = (),
+    ) -> Any:
         """Return the cached value, refreshing it first if it is stale.
 
         Concurrent callers share one refresh: the lock is held while fetching,
         so the others find the fresh value when they get the lock. If the
-        refresh fails, a value that is not yet discarded is returned instead.
+        refresh fails, a value that is not yet discarded is returned instead,
+        except for errors of the ``reraise`` types, which always propagate.
         """
         current = self.value_if_not_stale()
         if current is not None:
@@ -63,6 +68,8 @@ class ValueCacher:
                 return current
             try:
                 result = await update_func()
+            except reraise:
+                raise
             except Exception:
                 fallback = self.value_if_not_discarded()
                 if fallback is not None:

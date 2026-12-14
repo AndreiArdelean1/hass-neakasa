@@ -127,7 +127,7 @@ class NeakasaAPI:
             headers=self._signed_headers(),
         )
         if response_json.get("code") != 0:
-            raise APIInvalidCredentials("Error connecting to api. Invalid username.")
+            raise APIInvalidCredentials(f"Unknown account (code {response_json.get('code')})")
         self.baseurl = response_json["data"]["web"]
 
     async def loadAuthTokens(self, username: str, password: str):
@@ -150,7 +150,7 @@ class NeakasaAPI:
             headers=self._signed_headers(),
         )
         if response_json.get("code") != 0:
-            raise APIInvalidCredentials("Error connecting to api. Invalid username or password.")
+            raise APIInvalidCredentials(f"Login rejected (code {response_json.get('code')})")
         self._ali_authentication_token = response_json["data"]["user_info"]["ali_authentication_token"]
         await self._encryption.decodeLoginToken(response_json["data"]["login_token"])
 

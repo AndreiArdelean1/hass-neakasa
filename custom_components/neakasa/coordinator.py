@@ -22,6 +22,10 @@ T = TypeVar("T")
 # When the cloud fails, keep showing the last good device data for this long
 # before the entities become unavailable.
 PROPERTIES_GRACE_PERIOD = timedelta(minutes=5)
+# How old a session must be before a records failure triggers a new login.
+RECORDS_RELOGIN_AFTER = timedelta(hours=1)
+# Rejected logins in a row before the user is asked to sign in again.
+CREDENTIAL_REJECTIONS_BEFORE_REAUTH = 3
 
 
 @dataclass
@@ -120,20 +124,45 @@ class NeakasaCoordinator(DataUpdateCoordinator[NeakasaAPIData]):
             api = await self.account.async_get_api(stale=api)
             return await call(api)
 
+    async def _fetch_records(self) -> dict[str, Any]:
+        """Fetch cat records; they come from a separate server with its own token.
+
+        That token is renewed by logging in again, which also signs the
+        mobile app out, so this happens at most once per RECORDS_RELOGIN_AFTER.
+        """
+        try:
+            return await self._with_api(lambda api: api.getRecords(self.device_name))
+        except APIInvalidCredentials:
+            raise
+        except (APIAuthError, APIConnectionError):
+            if not self.account.logged_in_longer_than(RECORDS_RELOGIN_AFTER.total_seconds()):
+                raise
+            _LOGGER.debug("Records for %s failed, logging in again", self.device_name)
+            api = await self.account.async_get_api(stale=self.account.current_api)
+            return await api.getRecords(self.device_name)
+
     async def _async_update_data(self) -> NeakasaAPIData:
         try:
             properties = await self._properties_cache.get_or_update(
-                lambda: self._with_api(lambda api: api.getDeviceProperties(self.deviceid))
+                lambda: self._with_api(lambda api: api.getDeviceProperties(self.deviceid)),
+                reraise=(APIInvalidCredentials,),
             )
             last_use = (properties.get("catLeft") or {}).get("time")
             if last_use != self._last_use:
                 self._records_cache.mark_as_stale()
                 self._last_use = last_use
-            records = await self._records_cache.get_or_update(
-                lambda: self._with_api(lambda api: api.getRecords(self.device_name))
-            )
+            try:
+                records = await self._records_cache.get_or_update(self._fetch_records, reraise=(APIInvalidCredentials,))
+            except APIInvalidCredentials:
+                raise
+            except (APIAuthError, APIConnectionError) as err:
+                # Only the cat sensors depend on records; keep the rest working.
+                _LOGGER.debug("No cat records for %s: %s", self.device_name, err)
+                records = {}
         except APIInvalidCredentials as err:
-            raise ConfigEntryAuthFailed("The Neakasa cloud rejected the username or password") from err
+            if self.account.credential_rejections >= CREDENTIAL_REJECTIONS_BEFORE_REAUTH:
+                raise ConfigEntryAuthFailed("The Neakasa cloud rejected the username or password") from err
+            raise UpdateFailed(f"The Neakasa cloud rejected the login: {err}") from err
         except (APIAuthError, APIConnectionError) as err:
             raise UpdateFailed(f"Error talking to the Neakasa cloud: {err}") from err
 
