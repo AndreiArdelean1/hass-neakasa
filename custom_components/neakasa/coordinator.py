@@ -76,6 +76,13 @@ KNOWN_PROPERTIES = (
 )
 
 
+def _last_use(properties: Any) -> int | None:
+    """When a cat last left the box, in ms since the epoch, if reported."""
+    cat_left = properties.get("catLeft") if isinstance(properties, dict) else None
+    time = cat_left.get("time") if isinstance(cat_left, dict) else None
+    return time if isinstance(time, int) and not isinstance(time, bool) else None
+
+
 def parse_device_data(properties: dict[str, Any], records: dict[str, Any]) -> NeakasaAPIData:
     """Turn the cloud's property and record payloads into NeakasaAPIData.
 
@@ -115,7 +122,7 @@ def parse_device_data(properties: dict[str, Any], records: dict[str, Any]) -> Ne
         bucketStatus=value("bucketStatus"),
         room_of_bin=value("room_of_bin"),
         stayTime=(cat_left.get("value") if isinstance(cat_left.get("value"), dict) else {}).get("stayTime", 0),
-        lastUse=cat_left.get("time"),
+        lastUse=_last_use(properties),
         cat_list=list(records.get("cat_list") or []),
         record_list=list(records.get("record_list") or []),
     )
@@ -185,7 +192,7 @@ class NeakasaCoordinator(DataUpdateCoordinator[NeakasaAPIData]):
                 lambda: self._with_api(lambda api: api.getDeviceProperties(self.deviceid)),
                 reraise=(APIInvalidCredentials,),
             )
-            last_use = (properties.get("catLeft") or {}).get("time")
+            last_use = _last_use(properties)
             if last_use != self._last_use:
                 self._records_cache.mark_as_stale()
                 self._last_use = last_use
