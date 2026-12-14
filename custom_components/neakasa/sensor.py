@@ -166,6 +166,16 @@ class NeakasaSensor(NeakasaEntity, SensorEntity):
         self.entity_description = description
 
     @property
+    def available(self) -> bool:
+        """Unavailable when the device doesn't report this property.
+
+        "Last usage" stays available: no timestamp just means no visit yet.
+        """
+        if not super().available:
+            return False
+        return self.entity_description.key == "last_usage" or self.native_value is not None
+
+    @property
     def native_value(self) -> StateType | datetime:
         return self.entity_description.value_fn(self.coordinator.data)
 
@@ -189,8 +199,15 @@ class NeakasaEnumSensor(NeakasaEntity, SensorEntity):
         return self.entity_description.raw_fn(self.coordinator.data)
 
     @property
+    def available(self) -> bool:
+        """Unavailable when the device doesn't report this property."""
+        return super().available and self._raw is not None
+
+    @property
     def native_value(self) -> str | None:
         raw = self._raw
+        if raw is None:
+            return None
         state = self.entity_description.states.get(raw) if isinstance(raw, int) else None
         if state is None and raw not in self._reported_unknown:
             self._reported_unknown.add(raw)

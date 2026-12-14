@@ -73,11 +73,20 @@ class NeakasaSwitch(NeakasaEntity, SwitchEntity):
         self.entity_description = description
 
     @property
-    def is_on(self) -> bool:
+    def _value(self) -> Any:
         value = getattr(self.coordinator.data, self.entity_description.data_key)
-        if self.entity_description.subkey is not None:
-            value = (value or {}).get(self.entity_description.subkey)
-        return bool(value)
+        if self.entity_description.subkey is not None and value is not None:
+            value = value.get(self.entity_description.subkey)
+        return value
+
+    @property
+    def available(self) -> bool:
+        """Unavailable when the device doesn't report this setting."""
+        return super().available and self._value is not None
+
+    @property
+    def is_on(self) -> bool:
+        return bool(self._value)
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         await self._set(1)

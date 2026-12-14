@@ -51,10 +51,23 @@ def test_parse_device_data_tolerates_missing_cat_left() -> None:
     assert data.cat_list == []
 
 
-def test_parse_device_data_rejects_missing_property() -> None:
+def test_parse_device_data_tolerates_missing_or_malformed_properties() -> None:
     properties = copy.deepcopy(PROPERTIES)
-    del properties["Sand"]
-    with pytest.raises(KeyError):
+    del properties["youngCatMode"]
+    properties["Sand"] = {"value": None}
+    properties["NetWorkStatus"] = "garbage"
+    properties["catLeft"] = {"value": "garbage"}
+    data = parse_device_data(properties, RECORDS)
+    assert data.youngCatMode is None
+    assert data.sandLevelPercent is None
+    assert data.wifiRssi is None
+    assert data.childLockOnOff is True
+    assert data.stayTime == 0
+
+
+@pytest.mark.parametrize("properties", [None, [], {}, {"somethingElse": {"value": 1}}])
+def test_parse_device_data_rejects_unrecognisable_data(properties) -> None:
+    with pytest.raises(ValueError):
         parse_device_data(properties, RECORDS)
 
 
