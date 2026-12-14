@@ -1,152 +1,113 @@
-# Neakasa Integration for Home Assistant 🏠
+# Neakasa for Home Assistant
 
-[![GitHub Release](https://img.shields.io/github/v/release/AndreiArdelean1/hass-neakasa?sort=semver&style=for-the-badge&color=green)](https://github.com/AndreiArdelean1/hass-neakasa/releases/)
-[![GitHub Release Date](https://img.shields.io/github/release-date/AndreiArdelean1/hass-neakasa?style=for-the-badge&color=green)](https://github.com/AndreiArdelean1/hass-neakasa/releases/)
-![GitHub Downloads (all assets, latest release)](https://img.shields.io/github/downloads/AndreiArdelean1/hass-neakasa/latest/total?style=for-the-badge&label=Downloads%20latest%20Release)
-![HA Analytics](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fanalytics.home-assistant.io%2Fcustom_integrations.json&query=%24.neakasa.total&style=for-the-badge&label=Active%20Installations&color=red)
-![GitHub commit activity](https://img.shields.io/github/commit-activity/m/AndreiArdelean1/hass-neakasa?style=for-the-badge)
-[![hacs](https://img.shields.io/badge/HACS-Integration-blue.svg?style=for-the-badge)](https://github.com/hacs/integration)
+[![HACS custom repository](https://img.shields.io/badge/HACS-custom%20repository-blue.svg?style=for-the-badge)](https://hacs.xyz/docs/faq/custom_repositories/)
 
-## Overview
+A custom integration that brings Neakasa self-cleaning litter boxes into Home Assistant through the Neakasa cloud.
+It shows the litter box's status, the litter and waste bin levels and each cat's weight, and lets you start a cleaning
+cycle and change the box's settings.
 
-The Neakasa Home Assistant Custom Integration allows you to integrate your Neakasa devices with your Home Assistant setup.
+Supported devices: **Neakasa M1**.
 
-### Currently supported devices
-- Neakasa M1 (Cat Litter Box)
+## What you get
 
-### Currently supported features
-#### Sensors:
-|Sensor|Unit|Example Value|Enabled by default|
-|------|-------------|------|------|
-|Cat litter level|percent|80 %|yes|
-|WiFi RSS|dB|-60 dB|no (debug information)|
-|Last stay time|seconds|45 s|no|
-|Last usage|datetime|2024-12-07 14:52|yes|
-|Device status|idle / cleaning / leveling / flipover / cat_present / paused / side_bin_locking_panels_missing / cleaning_interrupted|idle|yes|
-|Cat litter state|insufficient / moderate / sufficient / overfilled|sufficient|yes|
-|Bin state|normal / full / missing|normal|yes|
-|Cat {name}|kg|3.8|yes|
+Each litter box becomes a device with these entities.
 
-A cat sensor shows the weight measured at the cat's most recent visit in the last 7 days, and is unknown when there was none.
-Cats added in the Neakasa app get a sensor automatically.
-If a litter box reports a status the integration doesn't know yet, the sensor shows as unknown and the number is in its `raw_value` attribute. Please report it in an issue.
+### Sensors
 
-#### Binary sensors:
-|Binary Sensor|Example Value|Enabled by default|
-|-------------|-------------|------------------|
-|Garbage can full|off|yes|
+| Entity | Shows | Example | Enabled by default |
+|---|---|---|---|
+| Status | What the box is doing: idle, cleaning, leveling, tipped over, cat inside, paused, side bin panels missing, cleaning interrupted | Idle | yes |
+| Litter level | Litter fill level | 80 % | yes |
+| Litter amount | Too little / medium / enough / too much | Enough | yes |
+| Waste bin | In place / full / not in place | In place | yes |
+| Last visit | When a cat last left the box | 2026-12-14 14:52 | yes |
+| Last visit duration | How long that visit took | 45 s | no |
+| Wi-Fi signal | Signal strength (diagnostic) | -60 dB | no |
+| *Cat* weight | Each cat's weight at its latest visit, one sensor per cat | 4.2 kg | yes |
 
-#### Buttons:
-|Button|Action|Enabled by default|
-|------|------|------------------|
-|Clean|Cleans the litter box|yes|
-|Level|Initiates the leveling process|yes|
+### Binary sensor
 
-#### Switches:
-|Switch|Enabled by default|
-|------|------------------|
-|Auto clean|yes|
-|Kitten mode|no (rare edgecase)|
-|Child lock|yes|
-|Automatic cover|yes|
-|Automatic leveling|yes|
-|Silent mode|yes|
-|Automatic recovery|no (potentialy dangerous!)|
-|Unstoppable cycle|yes|
+| Entity | On when | Enabled by default |
+|---|---|---|
+| Waste bin full | The waste bin needs emptying | yes |
+
+### Buttons
+
+| Entity | Does | Enabled by default |
+|---|---|---|
+| Start cleaning | Starts a cleaning cycle | yes |
+| Level litter | Levels the litter | yes |
+
+### Switches
+
+The box's settings, as in the Neakasa app.
+
+| Entity | Enabled by default |
+|---|---|
+| Automatic cleaning | yes |
+| Kitten mode | no |
+| Child lock | yes |
+| Automatic cover | yes |
+| Automatic leveling | yes |
+| Silent mode | yes |
+| Automatic recovery | no: use with care |
+| Unstoppable cycle | yes |
+
+A setting the box doesn't report shows as unavailable, and the log names the missing properties once.
 
 ## Installation
 
-### HACS (recommended)
+### With HACS
 
-This integration is available in HACS (Home Assistant Community Store).
+1. In HACS, open the menu (⋮) and choose **Custom repositories**.
+2. Add `https://github.com/AndreiArdelean1/hass-neakasa` with the type **Integration**.
+3. Search for **Neakasa** in HACS and download it.
+4. Restart Home Assistant.
 
-1. Install HACS if you don't have it already
-2. Open HACS in Home Assistant
-3. Go to any of the sections (integrations, frontend, automation).
-4. Click on the 3 dots in the top right corner.
-5. Select "Custom repositories"
-6. Add following URL to the repository `https://github.com/AndreiArdelean1/hass-neakasa`.
-7. Select Integration as category.
-8. Click the "ADD" button
-9. Search for "Neakasa"
-10. Click the "Download" button
+### By hand
 
-### Manual installation
-
-#### from downloaded zip archive
-To install this integration manually you have to download [_neakasa.zip_](https://github.com/AndreiArdelean1/hass-neakasa/releases/latest/) and extract its contents to `config/custom_components/neakasa` directory:
+Download `neakasa.zip` from the [latest release](https://github.com/AndreiArdelean1/hass-neakasa/releases/latest)
+and unpack it into `custom_components/neakasa` in your Home Assistant configuration folder:
 
 ```bash
 mkdir -p custom_components/neakasa
 cd custom_components/neakasa
 wget https://github.com/AndreiArdelean1/hass-neakasa/releases/latest/download/neakasa.zip
-unzip neakasa.zip
-rm neakasa.zip
-```
-restart Home Assistant.
-
-#### Installation from git repository
-
-with this variant, you can easily update the integration from the github repository.
-
-##### First installation:
-
-```bash
-cd <to your Home Assistant config directory>
-git clone https://github.com/AndreiArdelean1/hass-neakasa
-mkdir custom_components
-cd custom_components
-ln -s ../hass-neakasa/custom_components/neakasa/ .
+unzip neakasa.zip && rm neakasa.zip
 ```
 
-restart Home Assistant.
+Then restart Home Assistant.
 
-##### update the existing installation:
+## Setup
 
-```bash
-cd <to your Home Assistant config directory>
-cd hass-neakasa/
-git pull
-```
+[![Add the Neakasa integration to your Home Assistant.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=neakasa)
 
-restart Home Assistant.
+Or go to **Settings → Devices & services → Add integration** and pick **Neakasa**.
 
+Sign in with the email and password of your Neakasa app account. Every litter box on the account is added. If you
+add a litter box to the account later, reload the integration to pick it up.
 
-## Configuration
-
-### Using UI
-
-[![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=neakasa)
-
-From the Home Assistant front page go to `Configuration` and then select `Devices & Services` from the list.
-Use the `Add Integration` button in the bottom right to add a new integration called `Neakasa`.
-
-Sign in with your Neakasa account. Every litter box on the account is added as its own device.
-When a litter box is added to the account later, reload the integration to pick it up.
-
-### Options
-
-The polling interval (default 60 seconds) can be changed with the `Configure` button of the integration.
+**Update interval:** the integration asks the cloud for updates every 60 seconds. You can change this between 30 and 3600
+seconds with the integration's **Configure** button.
 
 ### Upgrading from 1.x
 
-Version 1.x created one integration entry per litter box. On upgrade, the entries of the same account are
-merged into a single account entry automatically. Entity IDs, names and history are kept.
+Version 1.x made one integration entry per litter box. On upgrade, the entries of an account are merged into one
+account entry. Entity IDs and history are kept.
 
-## Troubleshooting Tips / Known Issues
+## Troubleshooting
 
-1. When you discover  that the mobile app is starting over and over, beginning again with the login steps, then you should use this HA integration with a different account than with the app. Create a second account and use the share function in the app - simply share the device with the second account
-2. powercycle the litterbox
-3. reset the litterbox and reintegrate it
-4. open an issue
+- **The Neakasa app keeps signing you out.** Signing in from Home Assistant can end the app's session. Create a
+  second Neakasa account, share the litter box with it from the app, and sign in to Home Assistant with that one.
+- **Settings show as unavailable.** The box isn't reporting them to the cloud. Changing the setting in the Neakasa
+  app or restarting the box may make it report them again.
+- **Reporting a problem:** open an [issue](https://github.com/AndreiArdelean1/hass-neakasa/issues) and attach the
+  integration's diagnostics (device page → ⋮ → Download diagnostics). Passwords and network details are removed
+  from them.
 
-## Help and Contribution
+## Contributing
 
-If you find a problem, feel free to report it and I will do my best to help you.
-If you have something to contribute, your help is greatly appreciated!
-If you want to add a new feature, add a pull request first so we can discuss the details.
-
-## Development
+Pull requests are welcome. For a new feature, open an issue first so we can agree on the approach.
 
 ```bash
 pip install -r requirements_test.txt
@@ -158,10 +119,12 @@ The tests run the integration in a real Home Assistant instance against a fake N
 
 ## Credits
 
-This integration started as a fork of the original hass-neakasa by @timniklas, which is no longer maintained.
-Thanks to @timniklas and the contributors to that project, whose cloud login and API work this integration still builds on.
+This project began as a fork of hass-neakasa by @timniklas, which is no longer maintained. Thanks to @timniklas and
+that project's contributors, whose work on the Neakasa cloud protocol made this integration possible.
 
-## Disclaimer
+## License
 
-This custom integration is not officially endorsed or supported by Neakasa.
-Use it at your own risk and ensure that you comply with all relevant terms of service and privacy policies.
+[MIT](LICENSE).
+
+This integration isn't made, endorsed or supported by Neakasa. Use it at your own risk and within Neakasa's terms of
+service.

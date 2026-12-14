@@ -15,8 +15,5 @@ jobs:
         uses: hacs/action@d556e736723344f83838d08488c983a15381059a # 22.5.0
         with:
           category: integration
-          # The upstream repository has no license, and only its author can
-          # add one, so this fork can't pass the license check.
-          ignore: license
           # Commenting on the PR needs write access; the check result is enough.
           comment: "false"
