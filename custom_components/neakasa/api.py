@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import json
 import time
 from datetime import datetime, timedelta
 from typing import Any
@@ -39,6 +40,11 @@ class APIConnectionError(Exception):
 
 class APISessionExpired(APIConnectionError):
     """The IoT session is no longer valid; logging in again fixes it."""
+
+
+def _parse_json(body: bytes) -> Any:
+    """Parse a reply body; an empty body gives None. Raises ValueError."""
+    return json.loads(body) if body.strip() else None
 
 
 def _message(response: dict[str, Any], *keys: str) -> str:
@@ -107,9 +113,13 @@ class NeakasaAPI:
     async def _account_request(self, method: str, url: str, **kwargs) -> dict[str, Any]:
         try:
             async with self._session.request(method, url, timeout=REQUEST_TIMEOUT, **kwargs) as response:
-                return await response.json(content_type=None)
+                data = _parse_json(await response.read())
+                status = response.status
         except (ClientError, TimeoutError, ValueError) as exc:
             raise APIConnectionError("Error connecting to api.") from exc
+        if not isinstance(data, dict):
+            raise APIConnectionError(f"Unexpected reply from the account server (HTTP {status})")
+        return data
 
     async def _loadBaseUrlByAccount(self, username: str):
         response_json = await self._account_request(
@@ -180,9 +190,17 @@ class NeakasaAPI:
             async with self._session.post(
                 request.url, data=request.body, headers=request.headers, timeout=GATEWAY_TIMEOUT
             ) as response:
-                return await response.json(content_type=None)
+                data = _parse_json(await response.read())
+                status = response.status
+                # The gateway rejects requests (signature, clock skew, throttling)
+                # with an empty body and the reason in this header.
+                gateway_error = response.headers.get("X-Ca-Error-Message")
         except (ClientError, TimeoutError, ValueError) as exc:
             raise APIConnectionError(f"Error calling /{path}: {type(exc).__name__}") from exc
+        if not isinstance(data, dict):
+            reason = f": {gateway_error}" if gateway_error else ""
+            raise APIConnectionError(f"Error calling /{path}: HTTP {status}{reason}")
+        return data
 
     async def _iot_request(
         self,

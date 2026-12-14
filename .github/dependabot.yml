@@ -10,11 +10,10 @@ updates:
       actions:
         patterns: ["*"]
 
-  # Test and lint dependencies (requirements_test.txt).
+  # Test and lint dependencies (requirements_test.txt). No grouping: each
+  # pytest-homeassistant-custom-component release follows a Home Assistant
+  # release and may need a newer Python, which must not hold up ruff.
   - package-ecosystem: pip
     directory: /
     schedule:
       interval: weekly
-    groups:
-      test-dependencies:
-        patterns: ["*"]

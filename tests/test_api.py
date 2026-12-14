@@ -116,6 +116,19 @@ async def test_gateway_unreachable(hass: HomeAssistant, cloud_mock: AiohttpClien
         await api.getDeviceProperties("iot-1")
 
 
+async def test_gateway_rejection_with_empty_body(hass: HomeAssistant, cloud_mock: AiohttpClientMocker) -> None:
+    cloud_mock.post(
+        f"https://{GATEWAY}/thing/properties/get",
+        status=400,
+        text="",
+        headers={"X-Ca-Error-Message": "Invalid Signature"},
+    )
+    api = NeakasaAPI(async_get_clientsession(hass))
+    await api.connect("me@example.com", "secret")
+    with pytest.raises(APIConnectionError, match="HTTP 400: Invalid Signature"):
+        await api.getDeviceProperties("iot-1")
+
+
 async def test_rejected_login(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
     aioclient_mock.get("https://global.genhigh.com/global/baseurl/account", json={"code": 0, "data": {"web": WEB}})
     aioclient_mock.post(f"{WEB}/login/user", json={"code": 1001, "message": "wrong password"})
