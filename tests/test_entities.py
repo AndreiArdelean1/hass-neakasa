@@ -163,3 +163,24 @@ async def test_buttons(hass: HomeAssistant, cloud, entry) -> None:
     await hass.services.async_call("button", "press", {ATTR_ENTITY_ID: "button.box_two_start_cleaning"}, blocking=True)
     await hass.services.async_call("button", "press", {ATTR_ENTITY_ID: "button.box_one_level_litter"}, blocking=True)
     assert cloud.services == [("iot-2", "clean"), ("iot-1", "level")]
+
+
+def test_state_values_match_version_1() -> None:
+    """Automations use these state values; they must stay as v1 reported them (by raw value)."""
+    from custom_components.neakasa.sensor import BIN_STATE, BUCKET_STATUS, SAND_STATE
+
+    v1_status = [
+        "idle",
+        "cleaning",
+        "cleaning",
+        "leveling",
+        "flipover",
+        "cat_present",
+        "paused",
+        "side_bin_locking_panels_missing",
+        None,
+        "cleaning_interrupted",
+    ]
+    assert BUCKET_STATUS == {raw: state for raw, state in enumerate(v1_status) if state is not None}
+    assert SAND_STATE == dict(enumerate(["insufficient", "moderate", "sufficient", "overfilled"]))
+    assert BIN_STATE == dict(enumerate(["normal", "full", "missing"]))
