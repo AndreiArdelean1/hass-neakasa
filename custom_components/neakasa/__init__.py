@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 from dataclasses import dataclass
 
 from homeassistant.config_entries import ConfigEntry
@@ -114,12 +115,21 @@ def _move_registry_entries(hass: HomeAssistant, source: ConfigEntry, target: Con
         entity_registry.async_update_entity(entity.entity_id, **changes)
 
     device_registry = dr.async_get(hass)
+    can_move = "new_config_entry_id" in inspect.signature(device_registry.async_update_device).parameters
     for device in dr.async_entries_for_config_entry(device_registry, source.entry_id):
-        # Two calls: some HA versions lose the added entry when both are
-        # given at once, and removing first would delete the device.
+        keep_disabled = source_disabled and device.disabled_by is not None
+        if can_move:
+            # HA 2026.10+: a device has one config entry and is moved in one call.
+            changes = {"new_config_entry_id": target.entry_id}
+            if keep_disabled:
+                changes["disabled_by"] = dr.DeviceEntryDisabler.USER
+            device_registry.async_update_device(device.id, **changes)
+            continue
+        # Older HA. Two calls: some versions lose the added entry when both
+        # are given at once, and removing first would delete the device.
         device_registry.async_update_device(device.id, add_config_entry_id=target.entry_id)
         device_registry.async_update_device(device.id, remove_config_entry_id=source.entry_id)
-        if source_disabled and device.disabled_by is not None:
+        if keep_disabled:
             device_registry.async_update_device(device.id, disabled_by=dr.DeviceEntryDisabler.USER)
 
 
