@@ -64,7 +64,7 @@ class FakeAPI:
 
     def __init__(self, *args, **kwargs) -> None:
         self.connected = False
-        self._iotToken = None
+        self._iot_token = None
 
     async def connect(self, username: str, password: str) -> None:
         if self.cloud.fail_connect is not None:
@@ -73,26 +73,27 @@ class FakeAPI:
             raise APIInvalidCredentials("bad password")
         self.cloud.logins += 1
         self.connected = True
-        self._iotToken = "token"
+        self._iot_token = "token"
 
-    async def getDevices(self):
+    async def get_devices(self):
         return copy.deepcopy(self.cloud.devices)
 
-    async def getDeviceProperties(self, iot_id: str):
+    async def get_device_properties(self, iot_id: str):
         return copy.deepcopy(self.cloud.properties[iot_id])
 
-    async def getRecords(self, device_name: str):
+    async def get_records(self, device_name: str):
         return copy.deepcopy(self.cloud.records)
 
-    async def setDeviceProperties(self, iot_id: str, items: dict[str, Any]):
+    async def set_device_properties(self, iot_id: str, items: dict[str, Any]):
         self.cloud.set_calls.append((iot_id, items))
+        # The box reports a changed setting back, even one it had left out.
         for key, value in items.items():
-            self.cloud.properties[iot_id][key]["value"] = value
+            self.cloud.properties[iot_id].setdefault(key, {})["value"] = value
 
-    async def cleanNow(self, iot_id: str):
+    async def clean_now(self, iot_id: str):
         self.cloud.services.append((iot_id, "clean"))
 
-    async def sandLeveling(self, iot_id: str):
+    async def level_litter(self, iot_id: str):
         self.cloud.services.append((iot_id, "level"))
 
 

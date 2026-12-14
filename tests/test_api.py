@@ -11,15 +11,15 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker, AiohttpClientMockResponse
 
 from custom_components.neakasa.api import APIConnectionError, APIInvalidCredentials, APISessionExpired, NeakasaAPI
-from custom_components.neakasa.api_encryption import APIEncryption
+from custom_components.neakasa.crypto import APP_CIPHER
 
 WEB = "https://web.example"
 OA = "oa.example"
 GATEWAY = "api.example"
 
 
-async def _login_token() -> str:
-    return await APIEncryption().encrypt("account-token@user-1@0123456789abcdef@fedcba9876543210")
+def _login_token() -> str:
+    return APP_CIPHER.encrypt("account-token@user-1@0123456789abcdef@fedcba9876543210")
 
 
 @pytest.fixture
@@ -29,7 +29,7 @@ async def cloud_mock(aioclient_mock: AiohttpClientMocker) -> AiohttpClientMocker
         f"{WEB}/login/user",
         json={
             "code": 0,
-            "data": {"user_info": {"ali_authentication_token": "ali-auth"}, "login_token": await _login_token()},
+            "data": {"user_info": {"ali_authentication_token": "ali-auth"}, "login_token": _login_token()},
         },
     )
     aioclient_mock.post(
@@ -58,9 +58,9 @@ async def test_login_and_calls(hass: HomeAssistant, cloud_mock: AiohttpClientMoc
     api = NeakasaAPI(async_get_clientsession(hass))
     await api.connect("me@example.com", "secret")
     assert api.connected
-    assert api._iotToken == "iot-token"
+    assert api._iot_token == "iot-token"
 
-    assert await api.getDeviceProperties("iot-1") == {"Sand": {"value": 1}}
+    assert await api.get_device_properties("iot-1") == {"Sand": {"value": 1}}
 
     # IoT gateway call: signed, JSON body with the session token
     _, url, data, headers = _calls(cloud_mock, "/thing/properties/get")[0]
@@ -94,7 +94,7 @@ async def test_device_pages(hass: HomeAssistant, cloud_mock: AiohttpClientMocker
     cloud_mock.post(f"https://{GATEWAY}/uc/listBindingByAccount", side_effect=page)
     api = NeakasaAPI(async_get_clientsession(hass))
     await api.connect("me@example.com", "secret")
-    devices = await api.getDevices()
+    devices = await api.get_devices()
     assert len(devices) == 51
     assert [json.loads(c[2])["params"]["pageNo"] for c in _calls(cloud_mock, "/uc/listBindingByAccount")] == [1, 2]
 
@@ -104,7 +104,7 @@ async def test_expired_session(hass: HomeAssistant, cloud_mock: AiohttpClientMoc
     api = NeakasaAPI(async_get_clientsession(hass))
     await api.connect("me@example.com", "secret")
     with pytest.raises(APISessionExpired):
-        await api.getDeviceProperties("iot-1")
+        await api.get_device_properties("iot-1")
     assert not api.connected
 
 
@@ -113,7 +113,7 @@ async def test_gateway_unreachable(hass: HomeAssistant, cloud_mock: AiohttpClien
     api = NeakasaAPI(async_get_clientsession(hass))
     await api.connect("me@example.com", "secret")
     with pytest.raises(APIConnectionError):
-        await api.getDeviceProperties("iot-1")
+        await api.get_device_properties("iot-1")
 
 
 async def test_gateway_rejection_with_empty_body(hass: HomeAssistant, cloud_mock: AiohttpClientMocker) -> None:
@@ -126,7 +126,7 @@ async def test_gateway_rejection_with_empty_body(hass: HomeAssistant, cloud_mock
     api = NeakasaAPI(async_get_clientsession(hass))
     await api.connect("me@example.com", "secret")
     with pytest.raises(APIConnectionError, match="HTTP 400: Invalid Signature"):
-        await api.getDeviceProperties("iot-1")
+        await api.get_device_properties("iot-1")
 
 
 async def test_rejected_login(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:

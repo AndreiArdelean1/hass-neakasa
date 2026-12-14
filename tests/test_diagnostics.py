@@ -19,6 +19,7 @@ async def test_diagnostics_are_redacted(hass: HomeAssistant, hass_client, cloud)
     cloud.properties["iot-1"]["NetWorkStatus"]["value"].update(
         {"WiFi_SSID": "home-wifi", "MAC": "aa:bb:cc:dd:ee:ff", "IP": "192.168.1.20"}
     )
+    cloud.properties["iot-1"]["userOpenId"] = {"value": "open-id-123"}
     # The key names a Neakasa M1 actually reports.
     cloud.properties["iot-2"]["NetWorkStatus"]["value"].update(
         {"WiFi_Name": "other-wifi", "IP_Addr": "192.168.1.21", "MAC_Addr": "aa:bb:cc:dd:ee:00"}
@@ -47,6 +48,7 @@ async def test_diagnostics_are_redacted(hass: HomeAssistant, hass_client, cloud)
         "other-wifi",
         "192.168.1.21",
         "aa:bb:cc:dd:ee:00",
+        "open-id-123",
     ):
         assert secret not in dumped
     assert len(result["devices"]) == 2

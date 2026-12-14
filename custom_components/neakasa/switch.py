@@ -8,6 +8,7 @@ from typing import Any
 from homeassistant.components.switch import SwitchEntity, SwitchEntityDescription
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import NeakasaConfigEntry
@@ -81,12 +82,24 @@ class NeakasaSwitch(NeakasaEntity, SwitchEntity):
 
     @property
     def available(self) -> bool:
-        """Unavailable when the device doesn't report this setting."""
-        return super().available and self._value is not None
+        """Whether the setting can be shown and changed.
+
+        A plain on/off setting the box hasn't reported stays available with
+        an unknown state: switching it makes the box report it again. A
+        setting inside a group (like auto clean in cleanCfg) needs the rest
+        of the group to write it, so it is unavailable until the group is
+        reported.
+        """
+        if not super().available:
+            return False
+        if self.entity_description.subkey is None:
+            return True
+        return getattr(self.coordinator.data, self.entity_description.data_key) is not None
 
     @property
-    def is_on(self) -> bool:
-        return bool(self._value)
+    def is_on(self) -> bool | None:
+        value = self._value
+        return None if value is None else bool(value)
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         await self._set(1)
@@ -102,6 +115,8 @@ class NeakasaSwitch(NeakasaEntity, SwitchEntity):
             return
         # Send a modified copy: the coordinator's data changes only once the
         # cloud accepted the new value.
-        value = dict(getattr(self.coordinator.data, key) or {})
-        value[subkey] = state
+        group = getattr(self.coordinator.data, key)
+        if group is None:
+            raise HomeAssistantError(f"{self.coordinator.device_name} hasn't reported {key}, so it can't be changed")
+        value = {**group, subkey: state}
         await self.coordinator.async_set_property(key, value)

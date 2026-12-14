@@ -3,124 +3,124 @@
     "config": {
         "step": {
             "user": {
-                "title": "Neakasa account",
-                "description": "Sign in with the account you use in the Neakasa app. All litter boxes on the account are added.",
+                "title": "Sign in to Neakasa",
+                "description": "Use the email and password of your Neakasa app account. Every litter box on the account is added.",
                 "data": {
                     "username": "Email",
                     "password": "Password"
                 }
             },
             "reauth_confirm": {
-                "title": "Sign in again",
-                "description": "The Neakasa cloud rejected the password for {username}. Enter the current password.",
+                "title": "Password needed",
+                "description": "The Neakasa cloud no longer accepts the saved password for {username}. Enter the current one.",
                 "data": {
                     "password": "Password"
                 }
             }
         },
         "error": {
-            "invalid_auth": "Invalid username or password.",
-            "cannot_connect": "Could not connect to the Neakasa cloud.",
-            "unknown": "Unexpected error."
+            "invalid_auth": "The email or password is wrong.",
+            "cannot_connect": "The Neakasa cloud can't be reached right now.",
+            "unknown": "Something unexpected went wrong. The log has the details."
         },
         "abort": {
-            "already_configured": "This account is already configured.",
-            "reauth_successful": "The password was updated.",
-            "no_devices_found": "No Neakasa litter box was found on this account."
+            "already_configured": "This Neakasa account is already set up.",
+            "reauth_successful": "The new password is saved.",
+            "no_devices_found": "This account has no Neakasa litter box."
         }
     },
     "options": {
         "step": {
             "init": {
-                "title": "Options",
+                "title": "Neakasa options",
                 "data": {
-                    "scan_interval": "Polling interval (seconds)"
+                    "scan_interval": "Update interval (seconds)"
                 },
                 "data_description": {
-                    "scan_interval": "How often the litter box status is fetched from the cloud."
+                    "scan_interval": "How often to ask the Neakasa cloud for the litter box status."
                 }
             }
         }
     },
     "entity": {
-        "button": {
-            "clean": {
-                "name": "Clean"
-            },
-            "level": {
-                "name": "Level"
-            }
-        },
         "binary_sensor": {
             "bin_full": {
-                "name": "Garbage can full"
+                "name": "Waste bin full"
+            }
+        },
+        "button": {
+            "clean": {
+                "name": "Start cleaning"
+            },
+            "level": {
+                "name": "Level litter"
             }
         },
         "sensor": {
+            "bin_state": {
+                "name": "Waste bin",
+                "state": {
+                    "normal": "In place",
+                    "full": "Full",
+                    "missing": "Not in place"
+                },
+                "state_attributes": {
+                    "raw_value": {
+                        "name": "Reported value"
+                    }
+                }
+            },
             "cat_sensor": {
-                "name": "Cat {name}"
-            },
-            "sand_percent": {
-                "name": "Cat litter level"
-            },
-            "wifi_rssi": {
-                "name": "WiFi RSSI"
-            },
-            "stay_time": {
-                "name": "Last stay time"
-            },
-            "last_usage": {
-                "name": "Last usage"
+                "name": "{name} weight"
             },
             "current_status": {
-                "name": "Device status",
+                "name": "Status",
                 "state": {
                     "idle": "Idle",
                     "cleaning": "Cleaning",
-                    "leveling": "Leveling",
-                    "flipover": "Upside Down",
-                    "cat_present": "Cat Present",
+                    "leveling": "Leveling litter",
+                    "flipover": "Tipped over",
+                    "cat_present": "Cat inside",
                     "paused": "Paused",
-                    "side_bin_locking_panels_missing": "Side bin locking panels missing",
+                    "side_bin_locking_panels_missing": "Side bin panels missing",
                     "cleaning_interrupted": "Cleaning interrupted"
                 },
                 "state_attributes": {
                     "raw_value": {
-                        "name": "Raw value"
+                        "name": "Reported value"
                     }
                 }
+            },
+            "last_usage": {
+                "name": "Last visit"
+            },
+            "sand_percent": {
+                "name": "Litter level"
             },
             "sand_state": {
-                "name": "Cat litter state",
+                "name": "Litter amount",
                 "state": {
-                    "insufficient": "Insufficient",
-                    "moderate": "Moderate",
-                    "sufficient": "Sufficient",
-                    "overfilled": "Overfilled"
+                    "insufficient": "Too little",
+                    "moderate": "Medium",
+                    "sufficient": "Enough",
+                    "overfilled": "Too much"
                 },
                 "state_attributes": {
                     "raw_value": {
-                        "name": "Raw value"
+                        "name": "Reported value"
                     }
                 }
             },
-            "bin_state": {
-                "name": "Bin state",
-                "state": {
-                    "normal": "Normal",
-                    "full": "Garbage can full",
-                    "missing": "Not in position"
-                },
-                "state_attributes": {
-                    "raw_value": {
-                        "name": "Raw value"
-                    }
-                }
+            "stay_time": {
+                "name": "Last visit duration"
+            },
+            "wifi_rssi": {
+                "name": "Wi-Fi signal"
             }
         },
         "switch": {
             "auto_clean": {
-                "name": "Auto clean"
+                "name": "Automatic cleaning"
             },
             "young_cat_mode": {
                 "name": "Kitten mode"

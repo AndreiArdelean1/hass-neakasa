@@ -76,21 +76,21 @@ async def test_expired_session_logs_in_once_for_all_devices(hass: HomeAssistant,
     coordinators = list(entry.runtime_data.coordinators.values())
     assert cloud.logins == 1
 
-    original = FakeAPI.getDeviceProperties
+    original = FakeAPI.get_device_properties
 
     async def expire_old_session(self, iot_id):
         if cloud.logins == 1:
             raise APISessionExpired("identityId is blank")
         return await original(self, iot_id)
 
-    FakeAPI.getDeviceProperties = expire_old_session
+    FakeAPI.get_device_properties = expire_old_session
     try:
         for coordinator in coordinators:
             coordinator._properties_cache.clear()
         for coordinator in coordinators:
             await coordinator.async_refresh()
     finally:
-        FakeAPI.getDeviceProperties = original
+        FakeAPI.get_device_properties = original
 
     assert all(c.last_update_success for c in coordinators)
     assert cloud.logins == 2
@@ -99,7 +99,7 @@ async def test_expired_session_logs_in_once_for_all_devices(hass: HomeAssistant,
 async def test_reauth_after_repeated_login_rejections(hass: HomeAssistant, cloud, entry) -> None:
     """One rejected login can be a throttled server; three in a row mean a changed password."""
     coordinator = entry.runtime_data.coordinators["iot-1"]
-    original = FakeAPI.getDeviceProperties
+    original = FakeAPI.get_device_properties
 
     async def expired(self, iot_id):
         raise APISessionExpired("identityId is blank")
@@ -112,7 +112,7 @@ async def test_reauth_after_repeated_login_rejections(hass: HomeAssistant, cloud
         ]
 
     cloud.password = "changed-in-the-app"
-    FakeAPI.getDeviceProperties = expired
+    FakeAPI.get_device_properties = expired
     try:
         for attempt in range(1, 4):
             # skip the 5-minute grace period of the cached properties
@@ -122,51 +122,51 @@ async def test_reauth_after_repeated_login_rejections(hass: HomeAssistant, cloud
             assert not coordinator.last_update_success
             assert len(reauth_flows()) == (1 if attempt == 3 else 0), attempt
     finally:
-        FakeAPI.getDeviceProperties = original
+        FakeAPI.get_device_properties = original
     assert entry.state is ConfigEntryState.LOADED
 
 
 async def test_rejected_login_skips_the_cached_fallback(hass: HomeAssistant, cloud, entry) -> None:
     """A rejected login is reported at once, not hidden behind cached data."""
     coordinator = entry.runtime_data.coordinators["iot-1"]
-    original = FakeAPI.getDeviceProperties
+    original = FakeAPI.get_device_properties
 
     async def expired(self, iot_id):
         raise APISessionExpired("identityId is blank")
 
     cloud.password = "changed-in-the-app"
-    FakeAPI.getDeviceProperties = expired
+    FakeAPI.get_device_properties = expired
     try:
-        coordinator._properties_cache.mark_as_stale()  # cached value still within its grace period
+        coordinator._properties_cache.invalidate()  # cached value still within its grace period
         await coordinator.async_refresh()
     finally:
-        FakeAPI.getDeviceProperties = original
+        FakeAPI.get_device_properties = original
     assert not coordinator.last_update_success
 
 
 async def test_records_failure_keeps_the_device_available(hass: HomeAssistant, cloud, entry) -> None:
     coordinator = entry.runtime_data.coordinators["iot-1"]
-    original = FakeAPI.getRecords
+    original = FakeAPI.get_records
 
     async def fail(self, device_name):
         raise APIConnectionError("records server down")
 
-    FakeAPI.getRecords = fail
+    FakeAPI.get_records = fail
     try:
         coordinator._records_cache.clear()
         await coordinator.async_refresh()
         await hass.async_block_till_done()
     finally:
-        FakeAPI.getRecords = original
+        FakeAPI.get_records = original
     assert coordinator.last_update_success
-    assert hass.states.get("sensor.box_one_cat_litter_level").state == "80"
-    assert hass.states.get("sensor.box_one_cat_mia").state == "unknown"
+    assert hass.states.get("sensor.box_one_litter_level").state == "80"
+    assert hass.states.get("sensor.box_one_mia_weight").state == "unknown"
 
 
 async def test_records_failure_logs_in_again_after_an_hour(hass: HomeAssistant, cloud, entry) -> None:
     coordinator = entry.runtime_data.coordinators["iot-1"]
     account = entry.runtime_data.account
-    original = FakeAPI.getRecords
+    original = FakeAPI.get_records
 
     async def expired_token_until_relogin(self, device_name):
         if cloud.logins == 1:
@@ -174,15 +174,15 @@ async def test_records_failure_logs_in_again_after_an_hour(hass: HomeAssistant, 
         return await original(self, device_name)
 
     account._logged_in_at -= 2 * 3600
-    FakeAPI.getRecords = expired_token_until_relogin
+    FakeAPI.get_records = expired_token_until_relogin
     try:
         coordinator._records_cache.clear()
         await coordinator.async_refresh()
         await hass.async_block_till_done()
     finally:
-        FakeAPI.getRecords = original
+        FakeAPI.get_records = original
     assert cloud.logins == 2
-    assert hass.states.get("sensor.box_one_cat_mia").state == "4.2"
+    assert hass.states.get("sensor.box_one_mia_weight").state == "4.2"
 
 
 @pytest.mark.parametrize("properties", [None, ["garbage"]])

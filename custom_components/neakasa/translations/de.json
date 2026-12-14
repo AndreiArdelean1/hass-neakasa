@@ -3,119 +3,119 @@
     "config": {
         "step": {
             "user": {
-                "title": "Neakasa-Konto",
-                "description": "Melde dich mit dem Konto aus der Neakasa-App an. Alle Katzentoiletten des Kontos werden hinzugefügt.",
+                "title": "Bei Neakasa anmelden",
+                "description": "Verwende die E-Mail-Adresse und das Passwort deines Kontos in der Neakasa-App. Alle Katzentoiletten des Kontos werden hinzugefügt.",
                 "data": {
                     "username": "E-Mail",
                     "password": "Passwort"
                 }
             },
             "reauth_confirm": {
-                "title": "Erneut anmelden",
-                "description": "Die Neakasa-Cloud hat das Passwort für {username} abgelehnt. Gib das aktuelle Passwort ein.",
+                "title": "Passwort erforderlich",
+                "description": "Die Neakasa-Cloud akzeptiert das gespeicherte Passwort für {username} nicht mehr. Gib das aktuelle Passwort ein.",
                 "data": {
                     "password": "Passwort"
                 }
             }
         },
         "error": {
-            "invalid_auth": "Ungültiger Benutzername oder ungültiges Passwort.",
-            "cannot_connect": "Keine Verbindung zur Neakasa-Cloud möglich.",
-            "unknown": "Unerwarteter Fehler."
+            "invalid_auth": "E-Mail-Adresse oder Passwort ist falsch.",
+            "cannot_connect": "Die Neakasa-Cloud ist gerade nicht erreichbar.",
+            "unknown": "Etwas Unerwartetes ist schiefgelaufen. Details stehen im Protokoll."
         },
         "abort": {
-            "already_configured": "Dieses Konto ist bereits eingerichtet.",
-            "reauth_successful": "Das Passwort wurde aktualisiert.",
-            "no_devices_found": "Auf diesem Konto wurde keine Neakasa-Katzentoilette gefunden."
+            "already_configured": "Dieses Neakasa-Konto ist bereits eingerichtet.",
+            "reauth_successful": "Das neue Passwort wurde gespeichert.",
+            "no_devices_found": "Zu diesem Konto gehört keine Neakasa-Katzentoilette."
         }
     },
     "options": {
         "step": {
             "init": {
-                "title": "Optionen",
+                "title": "Neakasa-Optionen",
                 "data": {
-                    "scan_interval": "Abfrageintervall (Sekunden)"
+                    "scan_interval": "Aktualisierungsintervall (Sekunden)"
                 },
                 "data_description": {
-                    "scan_interval": "Wie oft der Status der Katzentoilette aus der Cloud abgerufen wird."
+                    "scan_interval": "Wie oft der Status der Katzentoilette von der Neakasa-Cloud abgefragt wird."
                 }
             }
         }
     },
     "entity": {
-        "button": {
-            "clean": {
-                "name": "Reinigen"
-            },
-            "level": {
-                "name": "Glätten"
-            }
-        },
         "binary_sensor": {
             "bin_full": {
-                "name": "Abfalleimer voll"
+                "name": "Abfallbehälter voll"
+            }
+        },
+        "button": {
+            "clean": {
+                "name": "Reinigung starten"
+            },
+            "level": {
+                "name": "Streu glätten"
             }
         },
         "sensor": {
+            "bin_state": {
+                "name": "Abfallbehälter",
+                "state": {
+                    "normal": "Eingesetzt",
+                    "full": "Voll",
+                    "missing": "Nicht eingesetzt"
+                },
+                "state_attributes": {
+                    "raw_value": {
+                        "name": "Gemeldeter Wert"
+                    }
+                }
+            },
             "cat_sensor": {
-                "name": "Katze {name}"
-            },
-            "sand_percent": {
-                "name": "Katzenstreu Level"
-            },
-            "wifi_rssi": {
-                "name": "WiFi RSSI"
-            },
-            "stay_time": {
-                "name": "Letzte Aufenthaltszeit"
-            },
-            "last_usage": {
-                "name": "Letzte Benutzung"
+                "name": "Gewicht von {name}"
             },
             "current_status": {
-                "name": "Geräte Status",
+                "name": "Status",
                 "state": {
-                    "idle": "Leerlauf",
-                    "cleaning": "Reinigung",
-                    "leveling": "Nivellierung",
-                    "flipover": "Verkehrt Herum",
-                    "cat_present": "Katze anwesend",
-                    "paused": "Angehalten",
-                    "side_bin_locking_panels_missing": "Seitliche Verriegelungspaneele fehlen",
+                    "idle": "Bereit",
+                    "cleaning": "Reinigt",
+                    "leveling": "Glättet Streu",
+                    "flipover": "Umgekippt",
+                    "cat_present": "Katze drin",
+                    "paused": "Pausiert",
+                    "side_bin_locking_panels_missing": "Seitenabdeckungen des Behälters fehlen",
                     "cleaning_interrupted": "Reinigung unterbrochen"
                 },
                 "state_attributes": {
                     "raw_value": {
-                        "name": "Rohwert"
+                        "name": "Gemeldeter Wert"
                     }
                 }
+            },
+            "last_usage": {
+                "name": "Letzter Besuch"
+            },
+            "sand_percent": {
+                "name": "Streustand"
             },
             "sand_state": {
-                "name": "Zustand Katzenstreu",
+                "name": "Streumenge",
                 "state": {
-                    "insufficient": "Unzureichend",
-                    "moderate": "Mäßig",
-                    "sufficient": "Ausreichend",
-                    "overfilled": "Überschuss"
+                    "insufficient": "Zu wenig",
+                    "moderate": "Mittel",
+                    "sufficient": "Genug",
+                    "overfilled": "Zu viel"
                 },
                 "state_attributes": {
                     "raw_value": {
-                        "name": "Rohwert"
+                        "name": "Gemeldeter Wert"
                     }
                 }
             },
-            "bin_state": {
-                "name": "Zustand Abfalleimer",
-                "state": {
-                    "normal": "Normal",
-                    "full": "Bitte leeren",
-                    "missing": "Nicht in Position"
-                },
-                "state_attributes": {
-                    "raw_value": {
-                        "name": "Rohwert"
-                    }
-                }
+            "stay_time": {
+                "name": "Dauer des letzten Besuchs"
+            },
+            "wifi_rssi": {
+                "name": "WLAN-Signal"
             }
         },
         "switch": {
@@ -123,25 +123,25 @@
                 "name": "Automatische Reinigung"
             },
             "young_cat_mode": {
-                "name": "Kätzchen Modus"
+                "name": "Kätzchenmodus"
             },
             "child_lock": {
                 "name": "Kindersicherung"
             },
             "auto_bury": {
-                "name": "Automatische Abdeckung"
+                "name": "Automatisches Abdecken"
             },
             "auto_level": {
-                "name": "Automatische Nivellierung"
+                "name": "Automatisches Glätten"
             },
             "silent_mode": {
-                "name": "Stiller Modus"
+                "name": "Leiser Modus"
             },
             "auto_recovery": {
                 "name": "Automatische Wiederherstellung"
             },
             "unstoppable_cycle": {
-                "name": "Unaufhaltsamer Kreislauf"
+                "name": "Ununterbrechbarer Zyklus"
             }
         }
     }

@@ -3,119 +3,119 @@
     "config": {
         "step": {
             "user": {
-                "title": "Konto Neakasa",
-                "description": "Zaloguj się kontem używanym w aplikacji Neakasa. Zostaną dodane wszystkie kuwety z tego konta.",
+                "title": "Zaloguj się do Neakasa",
+                "description": "Użyj adresu e-mail i hasła konta z aplikacji Neakasa. Zostaną dodane wszystkie kuwety z tego konta.",
                 "data": {
                     "username": "E-mail",
                     "password": "Hasło"
                 }
             },
             "reauth_confirm": {
-                "title": "Zaloguj się ponownie",
-                "description": "Chmura Neakasa odrzuciła hasło dla {username}. Wpisz aktualne hasło.",
+                "title": "Wymagane hasło",
+                "description": "Chmura Neakasa nie akceptuje już zapisanego hasła dla {username}. Wpisz aktualne hasło.",
                 "data": {
                     "password": "Hasło"
                 }
             }
         },
         "error": {
-            "invalid_auth": "Nieprawidłowa nazwa użytkownika lub hasło.",
-            "cannot_connect": "Nie można połączyć się z chmurą Neakasa.",
-            "unknown": "Nieoczekiwany błąd."
+            "invalid_auth": "Nieprawidłowy adres e-mail lub hasło.",
+            "cannot_connect": "Nie można teraz połączyć się z chmurą Neakasa.",
+            "unknown": "Wystąpił nieoczekiwany błąd. Szczegóły znajdziesz w dzienniku."
         },
         "abort": {
-            "already_configured": "To konto jest już skonfigurowane.",
-            "reauth_successful": "Hasło zostało zaktualizowane.",
-            "no_devices_found": "Na tym koncie nie znaleziono kuwety Neakasa."
+            "already_configured": "To konto Neakasa jest już skonfigurowane.",
+            "reauth_successful": "Nowe hasło zostało zapisane.",
+            "no_devices_found": "Na tym koncie nie ma kuwety Neakasa."
         }
     },
     "options": {
         "step": {
             "init": {
-                "title": "Opcje",
+                "title": "Opcje Neakasa",
                 "data": {
-                    "scan_interval": "Częstotliwość odpytywania (sekundy)"
+                    "scan_interval": "Interwał aktualizacji (sekundy)"
                 },
                 "data_description": {
-                    "scan_interval": "Jak często pobierany jest stan kuwety z chmury."
+                    "scan_interval": "Jak często pobierać stan kuwety z chmury Neakasa."
                 }
             }
         }
     },
     "entity": {
-        "button": {
-            "clean": {
-                "name": "Wyczyść"
-            },
-            "level": {
-                "name": "Wypoziomuj"
-            }
-        },
         "binary_sensor": {
             "bin_full": {
-                "name": "Pojemnik pełen"
+                "name": "Pojemnik na odpady pełny"
+            }
+        },
+        "button": {
+            "clean": {
+                "name": "Rozpocznij czyszczenie"
+            },
+            "level": {
+                "name": "Wyrównaj żwirek"
             }
         },
         "sensor": {
+            "bin_state": {
+                "name": "Pojemnik na odpady",
+                "state": {
+                    "normal": "Na miejscu",
+                    "full": "Pełny",
+                    "missing": "Nie na miejscu"
+                },
+                "state_attributes": {
+                    "raw_value": {
+                        "name": "Zgłoszona wartość"
+                    }
+                }
+            },
             "cat_sensor": {
-                "name": "kot {name}"
-            },
-            "sand_percent": {
-                "name": "Poziom żwirku"
-            },
-            "wifi_rssi": {
-                "name": "WiFi RSSI"
-            },
-            "stay_time": {
-                "name": "Długość ostatniego pobytu"
-            },
-            "last_usage": {
-                "name": "Ostatni pobyt"
+                "name": "Waga: {name}"
             },
             "current_status": {
-                "name": "Status kuwety",
+                "name": "Stan",
                 "state": {
-                    "idle": "Oczekiwanie",
+                    "idle": "Bezczynna",
                     "cleaning": "Czyszczenie",
-                    "leveling": "Poziomowanie",
-                    "flipover": "Do góry dnem",
-                    "cat_present": "Kot obecny",
-                    "paused": "Wstrzymano",
-                    "side_bin_locking_panels_missing": "Brakuje bocznych paneli blokujących pojemnik",
+                    "leveling": "Wyrównywanie żwirku",
+                    "flipover": "Przewrócona",
+                    "cat_present": "Kot w środku",
+                    "paused": "Wstrzymana",
+                    "side_bin_locking_panels_missing": "Brak bocznych paneli pojemnika",
                     "cleaning_interrupted": "Czyszczenie przerwane"
                 },
                 "state_attributes": {
                     "raw_value": {
-                        "name": "Wartość surowa"
+                        "name": "Zgłoszona wartość"
                     }
                 }
+            },
+            "last_usage": {
+                "name": "Ostatnia wizyta"
+            },
+            "sand_percent": {
+                "name": "Poziom żwirku"
             },
             "sand_state": {
-                "name": "Stan żwirku",
+                "name": "Ilość żwirku",
                 "state": {
-                    "insufficient": "Niewystarczający",
-                    "moderate": "Umiarkowany",
-                    "sufficient": "Wystarczający",
-                    "overfilled": "Przepełniony"
+                    "insufficient": "Za mało",
+                    "moderate": "Średnio",
+                    "sufficient": "Wystarczająco",
+                    "overfilled": "Za dużo"
                 },
                 "state_attributes": {
                     "raw_value": {
-                        "name": "Wartość surowa"
+                        "name": "Zgłoszona wartość"
                     }
                 }
             },
-            "bin_state": {
-                "name": "Zbiornik na odpady",
-                "state": {
-                    "normal": "Normalny",
-                    "full": "Pełny",
-                    "missing": "Poza podstawą"
-                },
-                "state_attributes": {
-                    "raw_value": {
-                        "name": "Wartość surowa"
-                    }
-                }
+            "stay_time": {
+                "name": "Czas ostatniej wizyty"
+            },
+            "wifi_rssi": {
+                "name": "Sygnał Wi-Fi"
             }
         },
         "switch": {
@@ -126,22 +126,22 @@
                 "name": "Tryb dla kociąt"
             },
             "child_lock": {
-                "name": "Blokada panelu"
+                "name": "Blokada rodzicielska"
             },
             "auto_bury": {
-                "name": "Automatyczne czyszczenie"
+                "name": "Automatyczne zakrywanie"
             },
             "auto_level": {
-                "name": "Automatyczne poziomowanie"
+                "name": "Automatyczne wyrównywanie"
             },
             "silent_mode": {
                 "name": "Tryb cichy"
             },
             "auto_recovery": {
-                "name": "Automatyczny powrót"
+                "name": "Automatyczne przywracanie"
             },
             "unstoppable_cycle": {
-                "name": "Nieprzerwany cykl"
+                "name": "Nieprzerywalny cykl"
             }
         }
     }
