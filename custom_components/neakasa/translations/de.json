@@ -83,6 +83,11 @@
                     "paused": "Angehalten",
                     "side_bin_locking_panels_missing": "Seitliche Verriegelungspaneele fehlen",
                     "cleaning_interrupted": "Reinigung unterbrochen"
+                },
+                "state_attributes": {
+                    "raw_value": {
+                        "name": "Rohwert"
+                    }
                 }
             },
             "sand_state": {
@@ -92,6 +97,11 @@
                     "moderate": "Mäßig",
                     "sufficient": "Ausreichend",
                     "overfilled": "Überschuss"
+                },
+                "state_attributes": {
+                    "raw_value": {
+                        "name": "Rohwert"
+                    }
                 }
             },
             "bin_state": {
@@ -100,6 +110,11 @@
                     "normal": "Normal",
                     "full": "Bitte leeren",
                     "missing": "Nicht in Position"
+                },
+                "state_attributes": {
+                    "raw_value": {
+                        "name": "Rohwert"
+                    }
                 }
             }
         },

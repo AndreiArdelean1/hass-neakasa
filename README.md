@@ -27,6 +27,10 @@ The Neakasa Home Assistant Custom Integration allows you to integrate your Neaka
 |Bin state|normal / full / missing|normal|yes|
 |Cat {name}|kg|3.8|yes|
 
+A cat sensor shows the weight measured at the cat's most recent visit in the last 7 days, and is unknown when there was none.
+Cats added in the Neakasa app get a sensor automatically.
+If a litter box reports a status the integration doesn't know yet, the sensor shows as unknown and the number is in its `raw_value` attribute. Please report it in an issue.
+
 #### Binary sensors:
 |Binary Sensor|Example Value|Enabled by default|
 |-------------|-------------|------------------|

@@ -83,6 +83,11 @@
                     "paused": "Wstrzymano",
                     "side_bin_locking_panels_missing": "Brakuje bocznych paneli blokujących pojemnik",
                     "cleaning_interrupted": "Czyszczenie przerwane"
+                },
+                "state_attributes": {
+                    "raw_value": {
+                        "name": "Wartość surowa"
+                    }
                 }
             },
             "sand_state": {
@@ -92,6 +97,11 @@
                     "moderate": "Umiarkowany",
                     "sufficient": "Wystarczający",
                     "overfilled": "Przepełniony"
+                },
+                "state_attributes": {
+                    "raw_value": {
+                        "name": "Wartość surowa"
+                    }
                 }
             },
             "bin_state": {
@@ -100,6 +110,11 @@
                     "normal": "Normalny",
                     "full": "Pełny",
                     "missing": "Poza podstawą"
+                },
+                "state_attributes": {
+                    "raw_value": {
+                        "name": "Wartość surowa"
+                    }
                 }
             }
         },

@@ -1,182 +1,244 @@
+"""Sensors of a Neakasa litter box."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
 from homeassistant.components.sensor import (
     SensorDeviceClass,
+    SensorEntity,
+    SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import (
+    PERCENTAGE,
+    SIGNAL_STRENGTH_DECIBELS,
+    EntityCategory,
+    UnitOfMass,
+    UnitOfTime,
+)
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
-from homeassistant.const import PERCENTAGE, SIGNAL_STRENGTH_DECIBELS, UnitOfTime, EntityCategory, UnitOfMass
-from datetime import datetime
+from homeassistant.helpers.typing import StateType
+from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, _LOGGER
-from .coordinator import NeakasaCoordinator
+from . import NeakasaConfigEntry
+from .const import _LOGGER
+from .coordinator import NeakasaAPIData, NeakasaCoordinator
+from .entity import NeakasaEntity
+
+# Raw values reported by the device, mapped to the states shown in HA.
+BUCKET_STATUS = {
+    0: "idle",
+    1: "cleaning",
+    2: "cleaning",
+    3: "leveling",
+    4: "flipover",
+    5: "cat_present",
+    6: "paused",
+    7: "side_bin_locking_panels_missing",
+    9: "cleaning_interrupted",
+}
+SAND_STATE = {0: "insufficient", 1: "moderate", 2: "sufficient", 3: "overfilled"}
+BIN_STATE = {0: "normal", 1: "full", 2: "missing"}
+
+
+def _timestamp(milliseconds: int | None) -> datetime | None:
+    if not milliseconds:
+        return None
+    return dt_util.utc_from_timestamp(milliseconds / 1000)
+
+
+@dataclass(frozen=True, kw_only=True)
+class NeakasaSensorEntityDescription(SensorEntityDescription):
+    """Describes a sensor read from NeakasaAPIData."""
+
+    value_fn: Callable[[NeakasaAPIData], StateType | datetime]
+
+
+@dataclass(frozen=True, kw_only=True)
+class NeakasaEnumSensorEntityDescription(SensorEntityDescription):
+    """Describes a sensor that maps a raw device value to a named state."""
+
+    raw_fn: Callable[[NeakasaAPIData], Any]
+    states: dict[int, str]
+    device_class: SensorDeviceClass = SensorDeviceClass.ENUM
+
+
+SENSORS: tuple[NeakasaSensorEntityDescription, ...] = (
+    NeakasaSensorEntityDescription(
+        key="sand_percent",
+        translation_key="sand_percent",
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda data: data.sandLevelPercent,
+    ),
+    NeakasaSensorEntityDescription(
+        key="wifi_rssi",
+        translation_key="wifi_rssi",
+        device_class=SensorDeviceClass.SIGNAL_STRENGTH,
+        native_unit_of_measurement=SIGNAL_STRENGTH_DECIBELS,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda data: data.wifiRssi,
+    ),
+    NeakasaSensorEntityDescription(
+        key="stay_time",
+        translation_key="stay_time",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.SECONDS,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_registry_enabled_default=False,
+        value_fn=lambda data: data.stayTime,
+    ),
+    NeakasaSensorEntityDescription(
+        key="last_usage",
+        translation_key="last_usage",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=lambda data: _timestamp(data.lastUse),
+    ),
+)
+
+ENUM_SENSORS: tuple[NeakasaEnumSensorEntityDescription, ...] = (
+    NeakasaEnumSensorEntityDescription(
+        key="current_status",
+        translation_key="current_status",
+        states=BUCKET_STATUS,
+        options=sorted(set(BUCKET_STATUS.values())),
+        raw_fn=lambda data: data.bucketStatus,
+    ),
+    NeakasaEnumSensorEntityDescription(
+        key="sand_state",
+        translation_key="sand_state",
+        states=SAND_STATE,
+        options=list(SAND_STATE.values()),
+        raw_fn=lambda data: data.sandLevelState,
+    ),
+    NeakasaEnumSensorEntityDescription(
+        key="bin_state",
+        translation_key="bin_state",
+        states=BIN_STATE,
+        options=list(BIN_STATE.values()),
+        raw_fn=lambda data: data.room_of_bin,
+    ),
+)
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    config_entry: ConfigEntry,
+    entry: NeakasaConfigEntry,
     async_add_entities: AddEntitiesCallback,
-):
-    """Set up the Sensors."""
-    # This gets the data update coordinator from hass.data as specified in your __init__.py
-    for coordinator in config_entry.runtime_data.coordinators.values():
-        device_info = DeviceInfo(
-            name=coordinator.devicename,
-            manufacturer="Neakasa",
-            identifiers={(DOMAIN, coordinator.deviceid)}
-        )
-        # Enumerate all the sensors in your data value from your DataUpdateCoordinator and add an instance of your sensor class
-        # to a list for each one.
-        # This maybe different in your specific case, depending on how your data is structured
-        sensors = [
-            NeakasaSensor(coordinator, device_info, translation="sand_percent", key="sandLevelPercent", unit=PERCENTAGE),
-            NeakasaSensor(coordinator, device_info, translation="wifi_rssi", key="wifiRssi", unit=SIGNAL_STRENGTH_DECIBELS, visible=False, category=EntityCategory.DIAGNOSTIC, icon="mdi:wifi"),
-            NeakasaSensor(coordinator, device_info, translation="stay_time", key="stayTime", unit=UnitOfTime.SECONDS, visible=False),
-            NeakasaTimestampSensor(coordinator, device_info, translation="last_usage", key="lastUse"),
-            NeakasaMapSensor(coordinator, device_info, translation="current_status", key="bucketStatus", options=['idle', 'cleaning', 'cleaning', 'leveling', 'flipover', 'cat_present', 'paused', 'side_bin_locking_panels_missing', None, 'cleaning_interrupted'], icon="mdi:state-machine"),
-            NeakasaMapSensor(coordinator, device_info, translation="sand_state", key="sandLevelState", options=['insufficient', 'moderate', 'sufficient', 'overfilled']),
-            NeakasaMapSensor(coordinator, device_info, translation="bin_state", key="room_of_bin", options=['normal', 'full', 'missing'], icon="mdi:delete")
-        ]
+) -> None:
+    """Set up the sensors of every litter box of the account."""
+    for coordinator in entry.runtime_data.coordinators.values():
+        entities: list[SensorEntity] = [NeakasaSensor(coordinator, description) for description in SENSORS]
+        entities += [NeakasaEnumSensor(coordinator, description) for description in ENUM_SENSORS]
+        async_add_entities(entities)
 
-        for cat in coordinator.data.cat_list:
-            sensors.append(
-                NeakasaCatSensor(coordinator, device_info, catName=cat['name'], catId=cat['id'], icon="mdi:cat")
+        # One weight sensor per cat; cats added in the app later appear too.
+        known_cats: set[str] = set()
+
+        @callback
+        def add_new_cats(coordinator: NeakasaCoordinator = coordinator, known_cats: set[str] = known_cats) -> None:
+            if coordinator.data is None:
+                return
+            new_cats = [cat for cat in coordinator.data.cat_list if str(cat["id"]) not in known_cats]
+            if not new_cats:
+                return
+            known_cats.update(str(cat["id"]) for cat in new_cats)
+            async_add_entities(NeakasaCatSensor(coordinator, cat["id"], cat.get("name", "")) for cat in new_cats)
+
+        add_new_cats()
+        entry.async_on_unload(coordinator.async_add_listener(add_new_cats))
+
+
+class NeakasaSensor(NeakasaEntity, SensorEntity):
+    """A sensor read straight from the device data."""
+
+    entity_description: NeakasaSensorEntityDescription
+
+    def __init__(self, coordinator: NeakasaCoordinator, description: NeakasaSensorEntityDescription) -> None:
+        super().__init__(coordinator, description.key)
+        self.entity_description = description
+
+    @property
+    def native_value(self) -> StateType | datetime:
+        return self.entity_description.value_fn(self.coordinator.data)
+
+
+class NeakasaEnumSensor(NeakasaEntity, SensorEntity):
+    """A sensor with named states.
+
+    A raw value the integration does not know yet shows as unknown, with
+    the raw number in the ``raw_value`` attribute so it can be reported.
+    """
+
+    entity_description: NeakasaEnumSensorEntityDescription
+
+    def __init__(self, coordinator: NeakasaCoordinator, description: NeakasaEnumSensorEntityDescription) -> None:
+        super().__init__(coordinator, description.key)
+        self.entity_description = description
+        self._reported_unknown: set[Any] = set()
+
+    @property
+    def _raw(self) -> Any:
+        return self.entity_description.raw_fn(self.coordinator.data)
+
+    @property
+    def native_value(self) -> str | None:
+        raw = self._raw
+        state = self.entity_description.states.get(raw) if isinstance(raw, int) else None
+        if state is None and raw not in self._reported_unknown:
+            self._reported_unknown.add(raw)
+            _LOGGER.warning(
+                "Unknown %s value %s from %s; please report it at "
+                "https://github.com/AndreiArdelean1/hass-neakasa/issues",
+                self.entity_description.key,
+                raw,
+                self.coordinator.device_name,
             )
-
-        # Create the sensors.
-        async_add_entities(sensors)
-
-class NeakasaCatSensor(CoordinatorEntity):
-    
-    _attr_should_poll = False
-    _attr_has_entity_name = True
-    
-    def __init__(self, coordinator: NeakasaCoordinator, deviceinfo: DeviceInfo, catName: str, catId: str, icon: str = None, visible: bool = True, category: str = None) -> None:
-        super().__init__(coordinator)
-        self.device_info = deviceinfo
-        self.entity_registry_enabled_default = visible
-        self._attr_translation_key = "cat_sensor"
-        self._attr_translation_placeholders = {"name": catName}
-        self._attr_unique_id = f"{coordinator.deviceid}-cat-{catId}"
-        self._attr_unit_of_measurement = UnitOfMass.KILOGRAMS
-        self._catId = catId
-        if icon is not None:
-            self._attr_icon = icon
-        if category is not None:
-            self._attr_entity_category = category
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        self.async_write_ha_state()
-    
-    @property
-    def _records(self):
-        return list(filter(lambda record: record['cat_id'] == self._catId, self.coordinator.data.record_list))
+        return state
 
     @property
-    def state(self):
-        if len(self._records) == 0:
-            return 0
-        last_record = self._records[0]
-        return last_record['weight']
-    
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"raw_value": self._raw}
+
+
+class NeakasaCatSensor(NeakasaEntity, SensorEntity):
+    """The weight of one cat at its most recent visit in the last 7 days."""
+
+    _attr_translation_key = "cat_sensor"
+    _attr_device_class = SensorDeviceClass.WEIGHT
+    _attr_native_unit_of_measurement = UnitOfMass.KILOGRAMS
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator: NeakasaCoordinator, cat_id: Any, cat_name: str) -> None:
+        super().__init__(coordinator, f"cat-{cat_id}")
+        self._cat_id = cat_id
+        self._attr_translation_placeholders = {"name": cat_name}
+
     @property
-    def extra_state_attributes(self):
-        if len(self._records) == 0:
+    def _last_record(self) -> dict[str, Any] | None:
+        records = [r for r in self.coordinator.data.record_list if r.get("cat_id") == self._cat_id]
+        if not records:
+            return None
+        return max(records, key=lambda record: record.get("end_time") or 0)
+
+    @property
+    def native_value(self) -> float | None:
+        record = self._last_record
+        return None if record is None else record.get("weight")
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        record = self._last_record
+        if record is None:
             return {}
-        last_record = self._records[0]
         return {
-            "state_class": SensorStateClass.MEASUREMENT,
-            "start_time": datetime.fromtimestamp(last_record['start_time']),
-            "end_time": datetime.fromtimestamp(last_record['end_time'])
+            "start_time": dt_util.utc_from_timestamp(record["start_time"]),
+            "end_time": dt_util.utc_from_timestamp(record["end_time"]),
         }
-
-class NeakasaSensor(CoordinatorEntity):
-    
-    _attr_should_poll = False
-    _attr_has_entity_name = True
-    
-    def __init__(self, coordinator: NeakasaCoordinator, deviceinfo: DeviceInfo, translation: str, key: str, unit: str, icon: str = None, visible: bool = True, category: str = None) -> None:
-        super().__init__(coordinator)
-        self.device_info = deviceinfo
-        self.data_key = key
-        self.translation_key = translation
-        self.entity_registry_enabled_default = visible
-        self._attr_unique_id = f"{coordinator.deviceid}-{translation}"
-        self._attr_unit_of_measurement = unit
-        if icon is not None:
-            self._attr_icon = icon
-        if category is not None:
-            self._attr_entity_category = category
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        self.async_write_ha_state()
-    
-    @property
-    def state(self):
-        return getattr(self.coordinator.data, self.data_key)
-    
-    @property
-    def extra_state_attributes(self):
-        return {
-            "state_class": SensorStateClass.MEASUREMENT
-        }
-
-class NeakasaMapSensor(CoordinatorEntity):
-    
-    _attr_should_poll = False
-    _attr_has_entity_name = True
-    
-    def __init__(self, coordinator: NeakasaCoordinator, deviceinfo: DeviceInfo, translation: str, key: str, options: list, icon: str = None, visible: bool = True) -> None:
-        super().__init__(coordinator)
-        self.device_info = deviceinfo
-        self.data_key = key
-        self.translation_key = translation
-        self.entity_registry_enabled_default = visible
-        self._attr_unique_id = f"{coordinator.deviceid}-{translation}"
-        self.key_options = options
-        if icon is not None:
-            self._attr_icon = icon
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        self.async_write_ha_state()
-    
-    @property
-    def state(self):
-        rawValue = getattr(self.coordinator.data, self.data_key)
-        if rawValue >= len(self.key_options):
-            return rawValue
-
-        value = self.key_options[rawValue]
-        if value is None:
-            return rawValue
-        
-        return value
-
-class NeakasaTimestampSensor(CoordinatorEntity):
-    
-    _attr_should_poll = False
-    _attr_has_entity_name = True
-    _attr_device_class = SensorDeviceClass.TIMESTAMP
-    
-    def __init__(self, coordinator: NeakasaCoordinator, deviceinfo: DeviceInfo, translation: str, key: str, icon: str = None, visible: bool = True) -> None:
-        super().__init__(coordinator)
-        self.device_info = deviceinfo
-        self.data_key = key
-        self.translation_key = translation
-        self.entity_registry_enabled_default = visible
-        self._attr_unique_id = f"{coordinator.deviceid}-{translation}"
-        if icon is not None:
-            self._attr_icon = icon
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        self.async_write_ha_state()
-    
-    @property
-    def state(self):
-        timestamp = getattr(self.coordinator.data, self.data_key) / 1000
-        return datetime.fromtimestamp(timestamp)

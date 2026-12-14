@@ -83,6 +83,11 @@
                     "paused": "Paused",
                     "side_bin_locking_panels_missing": "Side bin locking panels missing",
                     "cleaning_interrupted": "Cleaning interrupted"
+                },
+                "state_attributes": {
+                    "raw_value": {
+                        "name": "Raw value"
+                    }
                 }
             },
             "sand_state": {
@@ -92,6 +97,11 @@
                     "moderate": "Moderate",
                     "sufficient": "Sufficient",
                     "overfilled": "Overfilled"
+                },
+                "state_attributes": {
+                    "raw_value": {
+                        "name": "Raw value"
+                    }
                 }
             },
             "bin_state": {
@@ -100,6 +110,11 @@
                     "normal": "Normal",
                     "full": "Garbage can full",
                     "missing": "Not in position"
+                },
+                "state_attributes": {
+                    "raw_value": {
+                        "name": "Raw value"
+                    }
                 }
             }
         },

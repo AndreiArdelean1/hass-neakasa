@@ -1,0 +1,27 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "bin_full": { "default": "mdi:delete-empty" }
+    },
+    "button": {
+      "clean": { "default": "mdi:broom" },
+      "level": { "default": "mdi:spirit-level" }
+    },
+    "sensor": {
+      "cat_sensor": { "default": "mdi:cat" },
+      "current_status": { "default": "mdi:state-machine" },
+      "bin_state": { "default": "mdi:delete" },
+      "wifi_rssi": { "default": "mdi:wifi" }
+    },
+    "switch": {
+      "auto_clean": { "default": "mdi:vacuum" },
+      "young_cat_mode": { "default": "mdi:cat" },
+      "child_lock": { "default": "mdi:lock-alert" },
+      "auto_bury": { "default": "mdi:window-closed" },
+      "auto_level": { "default": "mdi:spirit-level" },
+      "silent_mode": { "default": "mdi:volume-off" },
+      "auto_recovery": { "default": "mdi:alert-outline" },
+      "unstoppable_cycle": { "default": "mdi:cached" }
+    }
+  }
+}

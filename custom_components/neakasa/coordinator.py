@@ -93,7 +93,6 @@ class NeakasaCoordinator(DataUpdateCoordinator[NeakasaAPIData]):
         self.account = account
         self.deviceid: str = device["iotId"]
         self.device_name: str = device.get("deviceName") or self.deviceid
-        self.devicename = self.device_name
         self.device = device
         self.last_properties: dict[str, Any] | None = None
         self._last_use = None
