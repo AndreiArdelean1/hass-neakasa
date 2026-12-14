@@ -1,0 +1,293 @@
+{
+  "app_key": "32715650",
+  "app_secret": "698ee0ef531c3df2ddded87563643860",
+  "requests": [
+    {
+      "kind": "api",
+      "input": {
+        "domain": "cn-shanghai.api-iot.aliyuncs.com",
+        "path": "/living/account/region/get",
+        "api_ver": "1.0.2",
+        "params": {
+          "authCode": "auth-ä",
+          "type": "THIRD_AUTHCODE"
+        },
+        "iot_token": null,
+        "language": "en-US",
+        "request_id": "nonce-1",
+        "nonce": "nonce-0",
+        "date": "Mon, 14 Dec 2026 12:00:00 GMT"
+      },
+      "sdk": {
+        "url": "https://cn-shanghai.api-iot.aliyuncs.com/living/account/region/get",
+        "headers": {
+          "host": "cn-shanghai.api-iot.aliyuncs.com",
+          "date": "Mon, 14 Dec 2026 12:00:00 GMT",
+          "x-ca-nonce": "nonce-0",
+          "x-ca-key": "32715650",
+          "x-ca-signaturemethod": "HmacSHA256",
+          "accept": "application/json",
+          "content-type": "application/octet-stream",
+          "content-md5": "Pq7craogyBAa5Sn4yuoBiw==",
+          "x-ca-signature-headers": "x-ca-key,x-ca-nonce,x-ca-signaturemethod",
+          "x-ca-signature": "IV2ixBxInYA+IAmJfJPbybeSbNXfn8nXITogM+hWUfI="
+        },
+        "body": "{\"id\":\"nonce-1\",\"version\":\"1.0\",\"params\":{\"authCode\":\"auth-ä\",\"type\":\"THIRD_AUTHCODE\"},\"request\":{\"apiVer\":\"1.0.2\",\"language\":\"en-US\"}}"
+      }
+    },
+    {
+      "kind": "api",
+      "input": {
+        "domain": "api.example",
+        "path": "/account/createSessionByAuthCode",
+        "api_ver": "1.0.4",
+        "params": {
+          "request": {
+            "authCode": "sid",
+            "accountType": "OA_SESSION",
+            "appKey": "32715650"
+          }
+        },
+        "iot_token": null,
+        "language": "en-US",
+        "request_id": "nonce-1",
+        "nonce": "nonce-0",
+        "date": "Mon, 14 Dec 2026 12:00:00 GMT"
+      },
+      "sdk": {
+        "url": "https://api.example/account/createSessionByAuthCode",
+        "headers": {
+          "host": "api.example",
+          "date": "Mon, 14 Dec 2026 12:00:00 GMT",
+          "x-ca-nonce": "nonce-0",
+          "x-ca-key": "32715650",
+          "x-ca-signaturemethod": "HmacSHA256",
+          "accept": "application/json",
+          "content-type": "application/octet-stream",
+          "content-md5": "+3h1Vwzzsq4BQcJ1Ujj9Lw==",
+          "x-ca-signature-headers": "x-ca-key,x-ca-nonce,x-ca-signaturemethod",
+          "x-ca-signature": "80YlBzWiSLgrIL88NKfJaeeVi3gT7vGw9JIwPjXXQ0Y="
+        },
+        "body": "{\"id\":\"nonce-1\",\"version\":\"1.0\",\"params\":{\"request\":{\"authCode\":\"sid\",\"accountType\":\"OA_SESSION\",\"appKey\":\"32715650\"}},\"request\":{\"apiVer\":\"1.0.4\",\"language\":\"en-US\"}}"
+      }
+    },
+    {
+      "kind": "api",
+      "input": {
+        "domain": "api.example",
+        "path": "/uc/listBindingByAccount",
+        "api_ver": "1.0.8",
+        "params": {
+          "pageSize": 50,
+          "thingType": "DEVICE",
+          "nodeType": "DEVICE",
+          "pageNo": 2
+        },
+        "iot_token": "tok",
+        "language": "en-US",
+        "request_id": "nonce-1",
+        "nonce": "nonce-0",
+        "date": "Mon, 14 Dec 2026 12:00:00 GMT"
+      },
+      "sdk": {
+        "url": "https://api.example/uc/listBindingByAccount",
+        "headers": {
+          "host": "api.example",
+          "date": "Mon, 14 Dec 2026 12:00:00 GMT",
+          "x-ca-nonce": "nonce-0",
+          "x-ca-key": "32715650",
+          "x-ca-signaturemethod": "HmacSHA256",
+          "accept": "application/json",
+          "content-type": "application/octet-stream",
+          "content-md5": "9AjdMlhR/yNB0NHiosGmhA==",
+          "x-ca-signature-headers": "x-ca-key,x-ca-nonce,x-ca-signaturemethod",
+          "x-ca-signature": "7RjhftlErxhMkkdEso8Kjm80Z18myEuOiDQg3nvkjqg="
+        },
+        "body": "{\"id\":\"nonce-1\",\"version\":\"1.0\",\"params\":{\"pageSize\":50,\"thingType\":\"DEVICE\",\"nodeType\":\"DEVICE\",\"pageNo\":2},\"request\":{\"apiVer\":\"1.0.8\",\"iotToken\":\"tok\",\"language\":\"en-US\"}}"
+      }
+    },
+    {
+      "kind": "api",
+      "input": {
+        "domain": "api.example",
+        "path": "/thing/properties/get",
+        "api_ver": "1.0.4",
+        "params": {
+          "iotId": "iot-1"
+        },
+        "iot_token": "tok",
+        "language": "en-US",
+        "request_id": "nonce-1",
+        "nonce": "nonce-0",
+        "date": "Mon, 14 Dec 2026 12:00:00 GMT"
+      },
+      "sdk": {
+        "url": "https://api.example/thing/properties/get",
+        "headers": {
+          "host": "api.example",
+          "date": "Mon, 14 Dec 2026 12:00:00 GMT",
+          "x-ca-nonce": "nonce-0",
+          "x-ca-key": "32715650",
+          "x-ca-signaturemethod": "HmacSHA256",
+          "accept": "application/json",
+          "content-type": "application/octet-stream",
+          "content-md5": "Y8jxEHRJ7NqHD9VT/+YPZg==",
+          "x-ca-signature-headers": "x-ca-key,x-ca-nonce,x-ca-signaturemethod",
+          "x-ca-signature": "8nhY3mudzWdSNTy7wXAAWOemtCeJRTtNj4WuuUVxRdg="
+        },
+        "body": "{\"id\":\"nonce-1\",\"version\":\"1.0\",\"params\":{\"iotId\":\"iot-1\"},\"request\":{\"apiVer\":\"1.0.4\",\"iotToken\":\"tok\",\"language\":\"en-US\"}}"
+      }
+    },
+    {
+      "kind": "api",
+      "input": {
+        "domain": "api.example",
+        "path": "/thing/properties/set",
+        "api_ver": "1.0.4",
+        "params": {
+          "items": {
+            "cleanCfg": {
+              "active": 0,
+              "delay": 5
+            }
+          },
+          "iotId": "iot-1"
+        },
+        "iot_token": "tok",
+        "language": "en-US",
+        "request_id": "nonce-1",
+        "nonce": "nonce-0",
+        "date": "Mon, 14 Dec 2026 12:00:00 GMT"
+      },
+      "sdk": {
+        "url": "https://api.example/thing/properties/set",
+        "headers": {
+          "host": "api.example",
+          "date": "Mon, 14 Dec 2026 12:00:00 GMT",
+          "x-ca-nonce": "nonce-0",
+          "x-ca-key": "32715650",
+          "x-ca-signaturemethod": "HmacSHA256",
+          "accept": "application/json",
+          "content-type": "application/octet-stream",
+          "content-md5": "RQj3PlW/fkjojsajdbxkbQ==",
+          "x-ca-signature-headers": "x-ca-key,x-ca-nonce,x-ca-signaturemethod",
+          "x-ca-signature": "gW1X41uK/RqTILrf+LajhyVwOxTz5h3CWG3IfB4jdG0="
+        },
+        "body": "{\"id\":\"nonce-1\",\"version\":\"1.0\",\"params\":{\"items\":{\"cleanCfg\":{\"active\":0,\"delay\":5}},\"iotId\":\"iot-1\"},\"request\":{\"apiVer\":\"1.0.4\",\"iotToken\":\"tok\",\"language\":\"en-US\"}}"
+      }
+    },
+    {
+      "kind": "api",
+      "input": {
+        "domain": "api.example",
+        "path": "/thing/service/invoke",
+        "api_ver": "1.0.5",
+        "params": {
+          "args": {
+            "bStartClean": 1
+          },
+          "identifier": "cleanNow",
+          "iotId": "iot-1"
+        },
+        "iot_token": "tok",
+        "language": "en-US",
+        "request_id": "nonce-1",
+        "nonce": "nonce-0",
+        "date": "Mon, 14 Dec 2026 12:00:00 GMT"
+      },
+      "sdk": {
+        "url": "https://api.example/thing/service/invoke",
+        "headers": {
+          "host": "api.example",
+          "date": "Mon, 14 Dec 2026 12:00:00 GMT",
+          "x-ca-nonce": "nonce-0",
+          "x-ca-key": "32715650",
+          "x-ca-signaturemethod": "HmacSHA256",
+          "accept": "application/json",
+          "content-type": "application/octet-stream",
+          "content-md5": "7Dey+q+J4VVhtMX0ERCtZQ==",
+          "x-ca-signature-headers": "x-ca-key,x-ca-nonce,x-ca-signaturemethod",
+          "x-ca-signature": "Jsw6nJHJTah4Tw4mbAgVHXVa+YdCXWIZm7CnHJzDqCg="
+        },
+        "body": "{\"id\":\"nonce-1\",\"version\":\"1.0\",\"params\":{\"args\":{\"bStartClean\":1},\"identifier\":\"cleanNow\",\"iotId\":\"iot-1\"},\"request\":{\"apiVer\":\"1.0.5\",\"iotToken\":\"tok\",\"language\":\"en-US\"}}"
+      }
+    },
+    {
+      "kind": "form",
+      "input": {
+        "domain": "oa.example",
+        "path": "/api/prd/connect.json",
+        "fields": {
+          "request": {
+            "context": {
+              "appKey": "32715650"
+            },
+            "config": {
+              "version": 0,
+              "lastModify": 0
+            },
+            "device": {}
+          }
+        },
+        "extra_headers": null,
+        "nonce": "nonce-0",
+        "date": "Mon, 14 Dec 2026 12:00:00 GMT",
+        "timestamp": "1797249600"
+      },
+      "sdk": {
+        "url": "https://oa.example/api/prd/connect.json",
+        "headers": {
+          "host": "oa.example",
+          "date": "Mon, 14 Dec 2026 12:00:00 GMT",
+          "x-ca-nonce": "nonce-0",
+          "x-ca-key": "32715650",
+          "x-ca-signature-method": "HmacSHA256",
+          "x-ca-signature-Headers": "x-ca-nonce,x-ca-timestamp,x-ca-key,x-ca-signature-method",
+          "x-ca-timestamp": "1797249600",
+          "accept": "application/json",
+          "content-type": "application/x-www-form-urlencoded",
+          "x-ca-signature": "biOADqE6y2iHRFoKfzV+5IB2JavSShfykHU4HHBIbJc="
+        },
+        "body": "request=%7B%22context%22%3A+%7B%22appKey%22%3A+%2232715650%22%7D%2C+%22config%22%3A+%7B%22version%22%3A+0%2C+%22lastModify%22%3A+0%7D%2C+%22device%22%3A+%7B%7D%7D"
+      }
+    },
+    {
+      "kind": "form",
+      "input": {
+        "domain": "oa.example",
+        "path": "/api/prd/loginbyoauth.json",
+        "fields": {
+          "loginByOauthRequest": {
+            "authCode": "auth",
+            "oauthPlateform": 23,
+            "oauthAppKey": "32715650",
+            "riskControlInfo": {}
+          }
+        },
+        "extra_headers": {
+          "Vid": "vid-1"
+        },
+        "nonce": "nonce-0",
+        "date": "Mon, 14 Dec 2026 12:00:00 GMT",
+        "timestamp": "1797249600"
+      },
+      "sdk": {
+        "url": "https://oa.example/api/prd/loginbyoauth.json",
+        "headers": {
+          "host": "oa.example",
+          "date": "Mon, 14 Dec 2026 12:00:00 GMT",
+          "x-ca-nonce": "nonce-0",
+          "x-ca-key": "32715650",
+          "x-ca-signature-method": "HmacSHA256",
+          "x-ca-signature-Headers": "x-ca-nonce,x-ca-timestamp,x-ca-key,x-ca-signature-method",
+          "x-ca-timestamp": "1797249600",
+          "accept": "application/json",
+          "Vid": "vid-1",
+          "content-type": "application/x-www-form-urlencoded",
+          "x-ca-signature": "o/a1C6dliKfk6NF9CNCuxVUe8FOwSrHnsrocFCPlsSo="
+        },
+        "body": "loginByOauthRequest=%7B%22authCode%22%3A+%22auth%22%2C+%22oauthPlateform%22%3A+23%2C+%22oauthAppKey%22%3A+%2232715650%22%2C+%22riskControlInfo%22%3A+%7B%7D%7D"
+      }
+    }
+  ]
+}
