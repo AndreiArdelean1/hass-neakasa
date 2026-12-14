@@ -25,7 +25,9 @@ class NeakasaSwitchEntityDescription(SwitchEntityDescription):
 
 
 SWITCHES: tuple[NeakasaSwitchEntityDescription, ...] = (
-    NeakasaSwitchEntityDescription(key="auto_clean", translation_key="auto_clean", data_key="cleanCfg", subkey="active"),
+    NeakasaSwitchEntityDescription(
+        key="auto_clean", translation_key="auto_clean", data_key="cleanCfg", subkey="active"
+    ),
     NeakasaSwitchEntityDescription(
         key="young_cat_mode",
         translation_key="young_cat_mode",

@@ -1,9 +1,9 @@
-from base64 import b64encode, b64decode
 import time
+from base64 import b64decode, b64encode
 
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
-from .const import AES_KEY_DEFAULT, AES_IV_DEFAULT
+from .const import AES_IV_DEFAULT, AES_KEY_DEFAULT
 
 
 class APIEncryption:
@@ -11,9 +11,9 @@ class APIEncryption:
         self.resetEncryption()
 
     def resetEncryption(self):
-        self.aes_key = AES_KEY_DEFAULT   # must be 16/24/32 bytes
-        self.aes_iv = AES_IV_DEFAULT     # must be 16 bytes
-        self._token = ""                 # ensure defined
+        self.aes_key = AES_KEY_DEFAULT  # must be 16/24/32 bytes
+        self.aes_iv = AES_IV_DEFAULT  # must be 16 bytes
+        self._token = ""  # ensure defined
 
     async def _pad(self, data: bytes) -> bytes:
         """Manual zero padding to 16-byte blocks (matches your NoPadding approach)."""
@@ -60,4 +60,4 @@ class APIEncryption:
         if len(parts) >= 3:
             self.aes_key = parts[2].encode()  # ensure 16/24/32 bytes
         if len(parts) >= 4:
-            self.aes_iv = parts[3].encode()   # ensure 16 bytes
+            self.aes_iv = parts[3].encode()  # ensure 16 bytes

@@ -41,12 +41,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: NeakasaConfigEntry) -> b
     except (APIAuthError, APIConnectionError) as err:
         raise ConfigEntryNotReady(f"Could not reach the Neakasa cloud: {type(err).__name__}") from err
 
-    coordinators = {
-        device["iotId"]: NeakasaCoordinator(hass, entry, account, device) for device in devices
-    }
-    await asyncio.gather(
-        *(coordinator.async_config_entry_first_refresh() for coordinator in coordinators.values())
-    )
+    coordinators = {device["iotId"]: NeakasaCoordinator(hass, entry, account, device) for device in devices}
+    await asyncio.gather(*(coordinator.async_config_entry_first_refresh() for coordinator in coordinators.values()))
 
     entry.runtime_data = NeakasaRuntimeData(account, coordinators)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))

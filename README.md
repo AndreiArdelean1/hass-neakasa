@@ -146,6 +146,16 @@ If you find a problem, feel free to report it and I will do my best to help you.
 If you have something to contribute, your help is greatly appreciated!
 If you want to add a new feature, add a pull request first so we can discuss the details.
 
+## Development
+
+```bash
+pip install -r requirements_test.txt ruff
+ruff check . && ruff format --check .
+pytest
+```
+
+The tests run the integration in a real Home Assistant instance against a fake Neakasa cloud.
+
 ## Credits
 
 This integration is based on the original [hass-neakasa](https://github.com/timniklas/hass-neakasa) by [@timniklas](https://github.com/timniklas).

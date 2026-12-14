@@ -138,7 +138,9 @@ class NeakasaAPI:
                 "product_id": "a123nCqsrQm3vEbt",
                 "system": 2,
                 "system_version": "Android14,SDK:34",
-                "system_number": "GOOGLE_sdk_gphone64_x86_64-userdebug 14 UE1A.230829.050 12077443 dev-keys_sdk_gphone64_x86_64",
+                "system_number": (
+                    "GOOGLE_sdk_gphone64_x86_64-userdebug 14 UE1A.230829.050 12077443 dev-keys_sdk_gphone64_x86_64"
+                ),
                 "app_version": "2.0.9",
                 "account": username,
                 "type": 3,

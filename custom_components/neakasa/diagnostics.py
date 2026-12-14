@@ -16,11 +16,7 @@ _SENSITIVE_KEYS = {"ip", "ipaddress", "ip_address", "localip", "wifi_ip", "devic
 
 def _is_sensitive(key: str) -> bool:
     lowered = key.lower()
-    return (
-        lowered in _SENSITIVE_KEYS
-        or lowered.endswith("_ip")
-        or any(part in lowered for part in _SENSITIVE_PARTS)
-    )
+    return lowered in _SENSITIVE_KEYS or lowered.endswith("_ip") or any(part in lowered for part in _SENSITIVE_PARTS)
 
 
 def _redact(value: Any) -> Any:

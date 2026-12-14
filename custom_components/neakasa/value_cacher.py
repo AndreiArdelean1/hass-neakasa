@@ -1,19 +1,21 @@
 import asyncio
-from datetime import timedelta, datetime, timezone
-from typing import Optional, Any, Awaitable, Callable
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
 
 class ValueCacher:
-    def __init__(self, refresh_after: Optional[timedelta], discard_after: Optional[timedelta]):
+    def __init__(self, refresh_after: timedelta | None, discard_after: timedelta | None):
         self._refresh_after = refresh_after
         self._discard_after = discard_after
         self._manually_marked_stale = False
-        self._value: Optional[Any] = None
-        self._last_update: Optional[datetime] = None
+        self._value: Any | None = None
+        self._last_update: datetime | None = None
         self._lock = asyncio.Lock()
 
     def set(self, value: Any) -> None:
         self._value = value
-        self._last_update = datetime.now(timezone.utc)
+        self._last_update = datetime.now(UTC)
         self._manually_marked_stale = False
 
     def clear(self) -> None:
@@ -24,23 +26,23 @@ class ValueCacher:
     def mark_as_stale(self) -> None:
         self._manually_marked_stale = True
 
-    def value_if_not_stale(self) -> Optional[Any]:
+    def value_if_not_stale(self) -> Any | None:
         if self._manually_marked_stale or self._value is None or self._last_update is None:
             return None
         if self._refresh_after is not None:
             if self._refresh_after <= timedelta(0):
                 return None
-            if datetime.now(timezone.utc) - self._last_update > self._refresh_after:
+            if datetime.now(UTC) - self._last_update > self._refresh_after:
                 return None
         return self._value
 
-    def value_if_not_discarded(self) -> Optional[Any]:
+    def value_if_not_discarded(self) -> Any | None:
         if self._value is None or self._last_update is None:
             return None
         if self._discard_after is not None:
             if self._discard_after <= timedelta(0):
                 return None
-            if datetime.now(timezone.utc) - self._last_update > self._discard_after:
+            if datetime.now(UTC) - self._last_update > self._discard_after:
                 return None
         return self._value
 

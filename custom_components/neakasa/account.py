@@ -63,7 +63,5 @@ class NeakasaAccount:
         api = await self.async_get_api()
         devices = await api.getDevices()
         return [
-            device
-            for device in devices
-            if device.get("categoryKey") == CATEGORY_CAT_LITTER and device.get("iotId")
+            device for device in devices if device.get("categoryKey") == CATEGORY_CAT_LITTER and device.get("iotId")
         ]
