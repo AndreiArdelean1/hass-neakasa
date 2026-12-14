@@ -158,7 +158,8 @@ The tests run the integration in a real Home Assistant instance against a fake N
 
 ## Credits
 
-This integration is based on the original [hass-neakasa](https://github.com/timniklas/hass-neakasa) by [@timniklas](https://github.com/timniklas).
+This integration started as a fork of the original hass-neakasa by @timniklas, which is no longer maintained.
+Thanks to @timniklas and the contributors to that project, whose cloud login and API work this integration still builds on.
 
 ## Disclaimer
 
