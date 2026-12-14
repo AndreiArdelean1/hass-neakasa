@@ -39,7 +39,7 @@ async def entry(hass: HomeAssistant, cloud) -> MockConfigEntry:
 
 async def _refresh(hass: HomeAssistant, entry: MockConfigEntry, iot_id: str = "iot-1") -> None:
     coordinator = entry.runtime_data.coordinators[iot_id]
-    coordinator._records_cache.mark_as_stale()
+    coordinator._records_cache.invalidate()
     await coordinator.async_refresh()
     await hass.async_block_till_done()
 
@@ -125,19 +125,19 @@ async def test_property_the_device_does_not_report(hass: HomeAssistant, cloud, e
 
 async def test_switch_writes_a_copy_and_keeps_state_on_failure(hass: HomeAssistant, cloud, entry) -> None:
     coordinator = entry.runtime_data.coordinators["iot-1"]
-    original = FakeAPI.setDeviceProperties
+    original = FakeAPI.set_device_properties
 
     async def fail(self, iot_id, items):
         raise APIConnectionError("cloud down")
 
-    FakeAPI.setDeviceProperties = fail
+    FakeAPI.set_device_properties = fail
     try:
         with pytest.raises(HomeAssistantError):
             await hass.services.async_call(
                 "switch", "turn_off", {ATTR_ENTITY_ID: "switch.box_one_auto_clean"}, blocking=True
             )
     finally:
-        FakeAPI.setDeviceProperties = original
+        FakeAPI.set_device_properties = original
     assert coordinator.data.cleanCfg == {"active": 1, "delay": 5}
     assert hass.states.get("switch.box_one_auto_clean").state == STATE_ON
 

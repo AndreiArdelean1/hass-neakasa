@@ -60,7 +60,7 @@ class NeakasaAccount:
         """
         async with self._lock:
             api = self._api
-            if api is not None and api is not stale and api.connected and api._iotToken:
+            if api is not None and api is not stale and api.connected and api._iot_token:
                 return api
 
             _LOGGER.debug("Logging in to Neakasa as %s", self.masked_username)
@@ -85,7 +85,7 @@ class NeakasaAccount:
     async def async_get_litter_boxes(self) -> list[dict[str, Any]]:
         """Return the litter boxes bound to the account."""
         api = await self.async_get_api()
-        devices = await api.getDevices()
+        devices = await api.get_devices()
         return [
             device for device in devices if device.get("categoryKey") == CATEGORY_CAT_LITTER and device.get("iotId")
         ]

@@ -124,7 +124,7 @@ async def test_migration_merges_entries_of_one_account(hass: HomeAssistant, clou
 
 
 async def test_one_offline_litter_box_does_not_block_the_others(hass: HomeAssistant, cloud) -> None:
-    original = FakeAPI.getDeviceProperties
+    original = FakeAPI.get_device_properties
 
     async def box_two_offline(self, iot_id):
         if iot_id == "iot-2":
@@ -138,7 +138,7 @@ async def test_one_offline_litter_box_does_not_block_the_others(hass: HomeAssist
         data={CONF_USERNAME: USERNAME, CONF_PASSWORD: PASSWORD},
     )
     entry.add_to_hass(hass)
-    FakeAPI.getDeviceProperties = box_two_offline
+    FakeAPI.get_device_properties = box_two_offline
     try:
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
@@ -146,7 +146,7 @@ async def test_one_offline_litter_box_does_not_block_the_others(hass: HomeAssist
         assert hass.states.get("sensor.box_one_cat_litter_level").state == "80"
         assert hass.states.get("sensor.box_two_cat_litter_level").state == STATE_UNAVAILABLE
     finally:
-        FakeAPI.getDeviceProperties = original
+        FakeAPI.get_device_properties = original
 
     # box two comes back on a later poll
     await entry.runtime_data.coordinators["iot-2"].async_refresh()

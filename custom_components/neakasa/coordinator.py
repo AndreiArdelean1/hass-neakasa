@@ -14,8 +14,8 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .account import NeakasaAccount
 from .api import APIAuthError, APIConnectionError, APIInvalidCredentials, APISessionExpired, NeakasaAPI
+from .cache import TimedCache
 from .const import _LOGGER, CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN
-from .value_cacher import ValueCacher
 
 T = TypeVar("T")
 
@@ -146,8 +146,8 @@ class NeakasaCoordinator(DataUpdateCoordinator[NeakasaAPIData]):
         self._last_use = None
         self._missing_properties: list[str] = []
 
-        self._records_cache = ValueCacher(refresh_after=timedelta(minutes=30), discard_after=timedelta(hours=4))
-        self._properties_cache = ValueCacher(refresh_after=timedelta(seconds=0), discard_after=PROPERTIES_GRACE_PERIOD)
+        self._records_cache = TimedCache(fresh_for=timedelta(minutes=30), usable_for=timedelta(hours=4))
+        self._properties_cache = TimedCache(fresh_for=timedelta(0), usable_for=PROPERTIES_GRACE_PERIOD)
 
         super().__init__(
             hass,
@@ -176,7 +176,7 @@ class NeakasaCoordinator(DataUpdateCoordinator[NeakasaAPIData]):
         mobile app out, so this happens at most once per RECORDS_RELOGIN_AFTER.
         """
         try:
-            return await self._with_api(lambda api: api.getRecords(self.device_name))
+            return await self._with_api(lambda api: api.get_records(self.device_name))
         except APIInvalidCredentials:
             raise
         except (APIAuthError, APIConnectionError):
@@ -184,20 +184,20 @@ class NeakasaCoordinator(DataUpdateCoordinator[NeakasaAPIData]):
                 raise
             _LOGGER.debug("Records for %s failed, logging in again", self.device_name)
             api = await self.account.async_get_api(stale=self.account.current_api)
-            return await api.getRecords(self.device_name)
+            return await api.get_records(self.device_name)
 
     async def _async_update_data(self) -> NeakasaAPIData:
         try:
-            properties = await self._properties_cache.get_or_update(
-                lambda: self._with_api(lambda api: api.getDeviceProperties(self.deviceid)),
+            properties = await self._properties_cache.get(
+                lambda: self._with_api(lambda api: api.get_device_properties(self.deviceid)),
                 reraise=(APIInvalidCredentials,),
             )
             last_use = _last_use(properties)
             if last_use != self._last_use:
-                self._records_cache.mark_as_stale()
+                self._records_cache.invalidate()
                 self._last_use = last_use
             try:
-                records = await self._records_cache.get_or_update(self._fetch_records, reraise=(APIInvalidCredentials,))
+                records = await self._records_cache.get(self._fetch_records, reraise=(APIInvalidCredentials,))
             except APIInvalidCredentials:
                 raise
             except (APIAuthError, APIConnectionError) as err:
@@ -233,7 +233,7 @@ class NeakasaCoordinator(DataUpdateCoordinator[NeakasaAPIData]):
     async def async_set_property(self, key: str, value: Any) -> None:
         """Write a device property, then update the local state."""
         try:
-            await self._with_api(lambda api: api.setDeviceProperties(self.deviceid, {key: value}))
+            await self._with_api(lambda api: api.set_device_properties(self.deviceid, {key: value}))
         except (APIAuthError, APIConnectionError) as err:
             raise HomeAssistantError(f"Could not change {key} on {self.device_name}: {err}") from err
         setattr(self.data, key, value)
@@ -242,8 +242,8 @@ class NeakasaCoordinator(DataUpdateCoordinator[NeakasaAPIData]):
     async def async_invoke_service(self, service: str) -> None:
         """Start a cleaning or leveling cycle."""
         calls = {
-            "clean": lambda api: api.cleanNow(self.deviceid),
-            "level": lambda api: api.sandLeveling(self.deviceid),
+            "clean": lambda api: api.clean_now(self.deviceid),
+            "level": lambda api: api.level_litter(self.deviceid),
         }
         if service not in calls:
             raise ValueError(f"Unknown Neakasa service {service}")
