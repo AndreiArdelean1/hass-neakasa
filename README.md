@@ -53,7 +53,9 @@ The box's settings, as in the Neakasa app.
 | Automatic recovery | no: use with care |
 | Unstoppable cycle | yes |
 
-A setting the box doesn't report shows as unavailable, and the log names the missing properties once.
+A setting the box doesn't report shows as unknown and can still be switched; switching it makes the box report it
+again. Automatic cleaning is the exception: it shows as unavailable until the box reports it. The log names the
+missing properties once.
 
 ## Installation
 
@@ -99,8 +101,8 @@ account entry. Entity IDs and history are kept.
 
 - **The Neakasa app keeps signing you out.** Signing in from Home Assistant can end the app's session. Create a
   second Neakasa account, share the litter box with it from the app, and sign in to Home Assistant with that one.
-- **Settings show as unavailable.** The box isn't reporting them to the cloud. Changing the setting in the Neakasa
-  app or restarting the box may make it report them again.
+- **Settings show as unknown.** The box isn't reporting them to the cloud, which some firmware does until a setting
+  changes. Switch the setting once, from Home Assistant or the Neakasa app, and the box reports it again.
 - **Reporting a problem:** open an [issue](https://github.com/AndreiArdelean1/hass-neakasa/issues) and attach the
   integration's diagnostics (device page → ⋮ → Download diagnostics). Passwords and network details are removed
   from them.

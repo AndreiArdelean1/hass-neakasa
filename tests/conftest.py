@@ -86,8 +86,9 @@ class FakeAPI:
 
     async def set_device_properties(self, iot_id: str, items: dict[str, Any]):
         self.cloud.set_calls.append((iot_id, items))
+        # The box reports a changed setting back, even one it had left out.
         for key, value in items.items():
-            self.cloud.properties[iot_id][key]["value"] = value
+            self.cloud.properties[iot_id].setdefault(key, {})["value"] = value
 
     async def clean_now(self, iot_id: str):
         self.cloud.services.append((iot_id, "clean"))

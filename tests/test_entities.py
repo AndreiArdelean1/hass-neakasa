@@ -94,7 +94,11 @@ async def test_unknown_status_value(hass: HomeAssistant, cloud, entry) -> None:
 
 
 async def test_property_the_device_does_not_report(hass: HomeAssistant, cloud, entry, caplog) -> None:
-    """Some firmware omits properties (seen: youngCatMode); only their entities go unavailable."""
+    """Some firmware omits properties until they change (seen: youngCatMode, childLockOnOff).
+
+    Sensors of missing properties go unavailable; a missing on/off setting is
+    unknown but can still be switched, which makes the box report it again.
+    """
     registry = er.async_get(hass)
     for entity_id in ("switch.box_one_kitten_mode", "sensor.box_one_wi_fi_signal"):
         registry.async_update_entity(entity_id, disabled_by=None)
@@ -110,17 +114,24 @@ async def test_property_the_device_does_not_report(hass: HomeAssistant, cloud, e
     await _refresh(hass, entry)
     assert entry.runtime_data.coordinators["iot-1"].last_update_success
     for entity_id in (
-        "switch.box_one_kitten_mode",
+        # auto clean lives in cleanCfg and can't be written without the rest of it
         "switch.box_one_automatic_cleaning",
         "binary_sensor.box_one_waste_bin_full",
         "sensor.box_one_wi_fi_signal",
         "sensor.box_one_waste_bin",
     ):
         assert hass.states.get(entity_id).state == STATE_UNAVAILABLE, entity_id
+    assert hass.states.get("switch.box_one_kitten_mode").state == STATE_UNKNOWN
     assert hass.states.get("switch.box_one_child_lock").state == STATE_ON
     assert hass.states.get("sensor.box_one_litter_level").state == "80"
     assert not [r for r in caplog.records if r.levelname in ("WARNING", "ERROR")]
     assert "doesn't report" in caplog.text
+
+    await hass.services.async_call("switch", "turn_on", {ATTR_ENTITY_ID: "switch.box_one_kitten_mode"}, blocking=True)
+    assert cloud.set_calls[-1] == ("iot-1", {"youngCatMode": 1})
+    assert hass.states.get("switch.box_one_kitten_mode").state == STATE_ON
+    await _refresh(hass, entry)
+    assert hass.states.get("switch.box_one_kitten_mode").state == STATE_ON
 
 
 async def test_switch_writes_a_copy_and_keeps_state_on_failure(hass: HomeAssistant, cloud, entry) -> None:

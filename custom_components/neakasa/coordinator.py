@@ -32,9 +32,9 @@ CREDENTIAL_REJECTIONS_BEFORE_REAUTH = 3
 class NeakasaAPIData:
     """Parsed state of a litter box.
 
-    A field is None when the device doesn't report that property; not every
-    model or firmware has every feature. Entities of missing properties
-    show as unavailable.
+    A field is None when the device doesn't report that property: some
+    firmware leaves properties out until they change. Sensors of missing
+    properties show as unavailable, settings as unknown.
     """
 
     binFullWaitReset: bool | None
@@ -224,7 +224,7 @@ class NeakasaCoordinator(DataUpdateCoordinator[NeakasaAPIData]):
             self._missing_properties = missing
             if missing:
                 _LOGGER.info(
-                    "%s doesn't report %s; the matching entities are unavailable",
+                    "%s doesn't report %s; these show no value until the box reports them",
                     self.device_name,
                     ", ".join(missing),
                 )
