@@ -10,8 +10,8 @@ from homeassistant.core import HomeAssistant
 
 from . import NeakasaConfigEntry
 
-_SENSITIVE_PARTS = ("mac", "ssid", "token", "password", "serial")
-_SENSITIVE_KEYS = {"ip", "ipaddress", "ip_address", "localip", "wifi_ip", "devicesecret", "nickname"}
+_SENSITIVE_PARTS = ("mac", "ssid", "wifi_name", "token", "password", "serial")
+_SENSITIVE_KEYS = {"ip", "ipaddress", "ip_address", "ip_addr", "localip", "wifi_ip", "devicesecret", "nickname"}
 
 
 def _is_sensitive(key: str) -> bool:

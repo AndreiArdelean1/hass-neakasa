@@ -15,9 +15,8 @@ from aiohttp import ClientError, ClientTimeout
 from .api_encryption import APIEncryption
 from .gateway import GatewayRequest, build_api_request, build_form_request
 
-#############################
-# Neakasa API by @timniklas #
-#############################
+# Neakasa cloud API. The login flow and request encryption were originally
+# written by @timniklas for the first version of this integration.
 
 REQUEST_TIMEOUT = ClientTimeout(total=30)
 # The IoT gateway timeouts of the Alibaba Cloud SDK this replaces.

@@ -19,6 +19,10 @@ async def test_diagnostics_are_redacted(hass: HomeAssistant, hass_client, cloud)
     cloud.properties["iot-1"]["NetWorkStatus"]["value"].update(
         {"WiFi_SSID": "home-wifi", "MAC": "aa:bb:cc:dd:ee:ff", "IP": "192.168.1.20"}
     )
+    # The key names a Neakasa M1 actually reports.
+    cloud.properties["iot-2"]["NetWorkStatus"]["value"].update(
+        {"WiFi_Name": "other-wifi", "IP_Addr": "192.168.1.21", "MAC_Addr": "aa:bb:cc:dd:ee:00"}
+    )
     entry = MockConfigEntry(
         domain=DOMAIN,
         version=2,
@@ -32,7 +36,18 @@ async def test_diagnostics_are_redacted(hass: HomeAssistant, hass_client, cloud)
 
     result = await get_diagnostics_for_config_entry(hass, hass_client, entry)
     dumped = json.dumps(result)
-    for secret in (USERNAME, PASSWORD, "home-wifi", "aa:bb:cc:dd:ee:ff", "192.168.1.20", "iot-1", "box-one"):
+    for secret in (
+        USERNAME,
+        PASSWORD,
+        "home-wifi",
+        "aa:bb:cc:dd:ee:ff",
+        "192.168.1.20",
+        "iot-1",
+        "box-one",
+        "other-wifi",
+        "192.168.1.21",
+        "aa:bb:cc:dd:ee:00",
+    ):
         assert secret not in dumped
     assert len(result["devices"]) == 2
     assert result["devices"][0]["properties"]["Sand"]["value"]["percent"] == 80
