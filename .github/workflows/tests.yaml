@@ -18,7 +18,7 @@ jobs:
           cache: pip
           cache-dependency-path: requirements_test.txt
       - name: Install dependencies
-        run: pip install -r requirements_test.txt ruff==0.17.7
+        run: pip install -r requirements_test.txt
       - name: Lint
         run: |
           ruff check .

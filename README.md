@@ -149,7 +149,7 @@ If you want to add a new feature, add a pull request first so we can discuss the
 ## Development
 
 ```bash
-pip install -r requirements_test.txt ruff
+pip install -r requirements_test.txt
 ruff check . && ruff format --check .
 pytest
 ```
