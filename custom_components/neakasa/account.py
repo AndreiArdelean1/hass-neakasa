@@ -64,7 +64,7 @@ class NeakasaAccount:
                 return api
 
             _LOGGER.debug("Logging in to Neakasa as %s", self.masked_username)
-            api = NeakasaAPI(async_get_clientsession(self._hass), self._hass.async_add_executor_job)
+            api = NeakasaAPI(async_get_clientsession(self._hass))
             try:
                 await api.connect(self._username, self._password)
             except APIInvalidCredentials:

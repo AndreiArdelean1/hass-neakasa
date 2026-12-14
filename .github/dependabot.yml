@@ -1,0 +1,19 @@
+version: 2
+updates:
+  # Actions are pinned to commit SHAs; Dependabot updates the SHA and the
+  # version comment together.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # Test and lint dependencies (requirements_test.txt). No grouping: each
+  # pytest-homeassistant-custom-component release follows a Home Assistant
+  # release and may need a newer Python, which must not hold up ruff.
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly

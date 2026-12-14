@@ -11,17 +11,17 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from aiohttp import ClientError, ClientTimeout
-from alibabacloud_iot_api_gateway.models import CommonParams, Config, IoTApiRequest
-from alibabacloud_tea_util.models import RuntimeOptions
 
 from .api_encryption import APIEncryption
-from .client import Client
+from .gateway import GatewayRequest, build_api_request, build_form_request
 
 #############################
 # Neakasa API by @timniklas #
 #############################
 
 REQUEST_TIMEOUT = ClientTimeout(total=30)
+# The IoT gateway timeouts of the Alibaba Cloud SDK this replaces.
+GATEWAY_TIMEOUT = ClientTimeout(total=30, sock_connect=5, sock_read=10)
 DEVICE_PAGE_SIZE = 50
 MAX_DEVICE_PAGES = 20
 
@@ -42,6 +42,11 @@ class APISessionExpired(APIConnectionError):
     """The IoT session is no longer valid; logging in again fixes it."""
 
 
+def _parse_json(body: bytes) -> Any:
+    """Parse a reply body; an empty body gives None. Raises ValueError."""
+    return json.loads(body) if body.strip() else None
+
+
 def _message(response: dict[str, Any], *keys: str) -> str:
     """Return the first error message found in a cloud response."""
     for key in keys or ("message",):
@@ -54,16 +59,10 @@ def _message(response: dict[str, Any], *keys: str) -> str:
     return "unknown error"
 
 
-# for debug only
-async def async_add_executor_job(target, *args):
-    return target(*args)
-
-
 class NeakasaAPI:
     def __init__(
         self,
         session,
-        async_executor=async_add_executor_job,
         app_key: str = "32715650",
         app_secret: str = "698ee0ef531c3df2ddded87563643860",
         language="en-US",
@@ -73,7 +72,6 @@ class NeakasaAPI:
         self._language = language
         self._session = session
         self._encryption = APIEncryption()
-        self.async_executor = async_executor
         self.connected: bool = False
         self._iotToken: str | None = None
 
@@ -115,9 +113,13 @@ class NeakasaAPI:
     async def _account_request(self, method: str, url: str, **kwargs) -> dict[str, Any]:
         try:
             async with self._session.request(method, url, timeout=REQUEST_TIMEOUT, **kwargs) as response:
-                return await response.json(content_type=None)
+                data = _parse_json(await response.read())
+                status = response.status
         except (ClientError, TimeoutError, ValueError) as exc:
             raise APIConnectionError("Error connecting to api.") from exc
+        if not isinstance(data, dict):
+            raise APIConnectionError(f"Unexpected reply from the account server (HTTP {status})")
+        return data
 
     async def _loadBaseUrlByAccount(self, username: str):
         response_json = await self._account_request(
@@ -182,15 +184,23 @@ class NeakasaAPI:
     # Alibaba Cloud IoT API gateway
     # ------------------------------------------------------------------
 
-    def _client(self, domain: str) -> Client:
-        return Client(Config(app_key=self._app_key, app_secret=self._app_secret, domain=domain))
-
-    async def _call(self, func, path: str, headers, body) -> dict[str, Any]:
+    async def _send(self, request: GatewayRequest) -> dict[str, Any]:
+        path = request.url.split("/", 3)[-1]
         try:
-            response = await self.async_executor(func, path, "https", "POST", headers, body, RuntimeOptions())
-            return json.loads(response.body)
-        except Exception as exc:  # the Tea SDK raises plain exceptions
-            raise APIConnectionError(f"Error calling {path}: {type(exc).__name__}") from exc
+            async with self._session.post(
+                request.url, data=request.body, headers=request.headers, timeout=GATEWAY_TIMEOUT
+            ) as response:
+                data = _parse_json(await response.read())
+                status = response.status
+                # The gateway rejects requests (signature, clock skew, throttling)
+                # with an empty body and the reason in this header.
+                gateway_error = response.headers.get("X-Ca-Error-Message")
+        except (ClientError, TimeoutError, ValueError) as exc:
+            raise APIConnectionError(f"Error calling /{path}: {type(exc).__name__}") from exc
+        if not isinstance(data, dict):
+            reason = f": {gateway_error}" if gateway_error else ""
+            raise APIConnectionError(f"Error calling /{path}: HTTP {status}{reason}")
+        return data
 
     async def _iot_request(
         self,
@@ -202,11 +212,23 @@ class NeakasaAPI:
     ) -> dict[str, Any]:
         if with_token and not self.connected:
             raise APISessionExpired("api not connected")
-        extra = {"iot_token": self._iotToken} if with_token else {}
-        request = CommonParams(api_ver=api_ver, language=self._language, **extra)
-        body = IoTApiRequest(version="1.0", params=params, request=request)
-        client = self._client(domain or self.apiGatewayEndpoint)
-        return await self._call(client.do_request, path, None, body)
+        request = build_api_request(
+            domain or self.apiGatewayEndpoint,
+            path,
+            self._app_key,
+            self._app_secret,
+            api_ver,
+            params,
+            iot_token=self._iotToken if with_token else None,
+            language=self._language,
+        )
+        return await self._send(request)
+
+    async def _form_request(
+        self, path: str, fields: dict[str, Any], headers: dict[str, str] | None = None
+    ) -> dict[str, Any]:
+        request = build_form_request(self.oaApiGatewayEndpoint, path, self._app_key, self._app_secret, fields, headers)
+        return await self._send(request)
 
     def _check_response(self, response_data: dict[str, Any], what: str) -> None:
         """Raise the matching error for a failed IoT call."""
@@ -239,8 +261,7 @@ class NeakasaAPI:
                 "device": {},
             }
         }
-        client = self._client(self.oaApiGatewayEndpoint)
-        response_data = await self._call(client.do_request_raw, "/api/prd/connect.json", None, body)
+        response_data = await self._form_request("/api/prd/connect.json", body)
         if response_data.get("success") != "true":
             raise APIConnectionError("Error getting vid.")
         if response_data["data"].get("successful") != "true":
@@ -256,8 +277,7 @@ class NeakasaAPI:
                 "riskControlInfo": {},
             }
         }
-        client = self._client(self.oaApiGatewayEndpoint)
-        response_data = await self._call(client.do_request_raw, "/api/prd/loginbyoauth.json", {"Vid": vid}, body)
+        response_data = await self._form_request("/api/prd/loginbyoauth.json", body, {"Vid": vid})
         if response_data.get("success") != "true":
             raise APIAuthError("Error getting sid: " + _message(response_data, "errorMsg"))
         if response_data["data"].get("successful") != "true":

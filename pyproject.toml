@@ -6,8 +6,6 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 120
 target-version = "py313"
-# Vendored from the Alibaba Cloud SDK
-extend-exclude = ["custom_components/neakasa/client.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B"]
