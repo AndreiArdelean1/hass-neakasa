@@ -1,0 +1,171 @@
+"""Coordinator: parsing, session renewal and failure handling."""
+
+from __future__ import annotations
+
+import copy
+
+import pytest
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
+from homeassistant.core import HomeAssistant
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.neakasa.api import APIConnectionError, APISessionExpired
+from custom_components.neakasa.const import DOMAIN
+from custom_components.neakasa.coordinator import parse_device_data
+
+from .conftest import PASSWORD, PROPERTIES, RECORDS, USERNAME, FakeAPI
+
+
+@pytest.fixture
+async def entry(hass: HomeAssistant, cloud) -> MockConfigEntry:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=2,
+        unique_id=USERNAME.lower(),
+        data={CONF_USERNAME: USERNAME, CONF_PASSWORD: PASSWORD},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+def test_parse_device_data() -> None:
+    data = parse_device_data(PROPERTIES, RECORDS)
+    assert data.sandLevelPercent == 80
+    assert data.childLockOnOff is True
+    assert data.youngCatMode is False
+    assert data.stayTime == 42
+    assert data.lastUse == 1733579520000
+    assert data.cleanCfg == {"active": 1, "delay": 5}
+    assert data.cat_list == RECORDS["cat_list"]
+
+
+def test_parse_device_data_tolerates_missing_cat_left() -> None:
+    properties = copy.deepcopy(PROPERTIES)
+    del properties["catLeft"]
+    data = parse_device_data(properties, {})
+    assert data.stayTime == 0
+    assert data.lastUse is None
+    assert data.cat_list == []
+
+
+def test_parse_device_data_rejects_missing_property() -> None:
+    properties = copy.deepcopy(PROPERTIES)
+    del properties["Sand"]
+    with pytest.raises(KeyError):
+        parse_device_data(properties, RECORDS)
+
+
+async def test_expired_session_logs_in_once_for_all_devices(hass: HomeAssistant, cloud, entry) -> None:
+    coordinators = list(entry.runtime_data.coordinators.values())
+    assert cloud.logins == 1
+
+    original = FakeAPI.getDeviceProperties
+
+    async def expire_old_session(self, iot_id):
+        if cloud.logins == 1:
+            raise APISessionExpired("identityId is blank")
+        return await original(self, iot_id)
+
+    FakeAPI.getDeviceProperties = expire_old_session
+    try:
+        for coordinator in coordinators:
+            coordinator._properties_cache.clear()
+        for coordinator in coordinators:
+            await coordinator.async_refresh()
+    finally:
+        FakeAPI.getDeviceProperties = original
+
+    assert all(c.last_update_success for c in coordinators)
+    assert cloud.logins == 2
+
+
+async def test_reauth_after_repeated_login_rejections(hass: HomeAssistant, cloud, entry) -> None:
+    """One rejected login can be a throttled server; three in a row mean a changed password."""
+    coordinator = entry.runtime_data.coordinators["iot-1"]
+    original = FakeAPI.getDeviceProperties
+
+    async def expired(self, iot_id):
+        raise APISessionExpired("identityId is blank")
+
+    def reauth_flows():
+        return [
+            flow
+            for flow in hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+            if flow["context"]["source"] == "reauth"
+        ]
+
+    cloud.password = "changed-in-the-app"
+    FakeAPI.getDeviceProperties = expired
+    try:
+        for attempt in range(1, 4):
+            # skip the 5-minute grace period of the cached properties
+            coordinator._properties_cache.clear()
+            await coordinator.async_refresh()
+            await hass.async_block_till_done()
+            assert not coordinator.last_update_success
+            assert len(reauth_flows()) == (1 if attempt == 3 else 0), attempt
+    finally:
+        FakeAPI.getDeviceProperties = original
+    assert entry.state is ConfigEntryState.LOADED
+
+
+async def test_rejected_login_skips_the_cached_fallback(hass: HomeAssistant, cloud, entry) -> None:
+    """A rejected login is reported at once, not hidden behind cached data."""
+    coordinator = entry.runtime_data.coordinators["iot-1"]
+    original = FakeAPI.getDeviceProperties
+
+    async def expired(self, iot_id):
+        raise APISessionExpired("identityId is blank")
+
+    cloud.password = "changed-in-the-app"
+    FakeAPI.getDeviceProperties = expired
+    try:
+        coordinator._properties_cache.mark_as_stale()  # cached value still within its grace period
+        await coordinator.async_refresh()
+    finally:
+        FakeAPI.getDeviceProperties = original
+    assert not coordinator.last_update_success
+
+
+async def test_records_failure_keeps_the_device_available(hass: HomeAssistant, cloud, entry) -> None:
+    coordinator = entry.runtime_data.coordinators["iot-1"]
+    original = FakeAPI.getRecords
+
+    async def fail(self, device_name):
+        raise APIConnectionError("records server down")
+
+    FakeAPI.getRecords = fail
+    try:
+        coordinator._records_cache.clear()
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+    finally:
+        FakeAPI.getRecords = original
+    assert coordinator.last_update_success
+    assert hass.states.get("sensor.box_one_cat_litter_level").state == "80"
+    assert hass.states.get("sensor.box_one_cat_mia").state == "unknown"
+
+
+async def test_records_failure_logs_in_again_after_an_hour(hass: HomeAssistant, cloud, entry) -> None:
+    coordinator = entry.runtime_data.coordinators["iot-1"]
+    account = entry.runtime_data.account
+    original = FakeAPI.getRecords
+
+    async def expired_token_until_relogin(self, device_name):
+        if cloud.logins == 1:
+            raise APIConnectionError("token expired")
+        return await original(self, device_name)
+
+    account._logged_in_at -= 2 * 3600
+    FakeAPI.getRecords = expired_token_until_relogin
+    try:
+        coordinator._records_cache.clear()
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+    finally:
+        FakeAPI.getRecords = original
+    assert cloud.logins == 2
+    assert hass.states.get("sensor.box_one_cat_mia").state == "4.2"

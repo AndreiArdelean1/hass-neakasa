@@ -1,108 +1,98 @@
-from homeassistant.components.sensor import (
-    SensorDeviceClass,
-    SensorStateClass,
-)
-from homeassistant.components.binary_sensor import (
-    BinarySensorDeviceClass,
-    BinarySensorEntity,
-)
-from homeassistant.const import (
-    STATE_ON,
-    STATE_OFF,
-)
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.device_registry import DeviceInfo
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
-from homeassistant.const import PERCENTAGE
+"""Switches (device settings) of a Neakasa litter box."""
 
-from .const import DOMAIN, _LOGGER
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from homeassistant.components.switch import SwitchEntity, SwitchEntityDescription
+from homeassistant.const import EntityCategory
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+
+from . import NeakasaConfigEntry
 from .coordinator import NeakasaCoordinator
+from .entity import NeakasaEntity
+
+
+@dataclass(frozen=True, kw_only=True)
+class NeakasaSwitchEntityDescription(SwitchEntityDescription):
+    """A device property, or one field (``subkey``) of a dict property."""
+
+    data_key: str
+    subkey: str | None = None
+    entity_category: EntityCategory | None = EntityCategory.CONFIG
+
+
+SWITCHES: tuple[NeakasaSwitchEntityDescription, ...] = (
+    NeakasaSwitchEntityDescription(
+        key="auto_clean", translation_key="auto_clean", data_key="cleanCfg", subkey="active"
+    ),
+    NeakasaSwitchEntityDescription(
+        key="young_cat_mode",
+        translation_key="young_cat_mode",
+        data_key="youngCatMode",
+        entity_registry_enabled_default=False,
+    ),
+    NeakasaSwitchEntityDescription(key="child_lock", translation_key="child_lock", data_key="childLockOnOff"),
+    NeakasaSwitchEntityDescription(key="auto_bury", translation_key="auto_bury", data_key="autoBury"),
+    NeakasaSwitchEntityDescription(key="auto_level", translation_key="auto_level", data_key="autoLevel"),
+    NeakasaSwitchEntityDescription(key="silent_mode", translation_key="silent_mode", data_key="silentMode"),
+    NeakasaSwitchEntityDescription(
+        key="auto_recovery",
+        translation_key="auto_recovery",
+        data_key="autoForceInit",
+        entity_registry_enabled_default=False,
+    ),
+    NeakasaSwitchEntityDescription(
+        key="unstoppable_cycle", translation_key="unstoppable_cycle", data_key="bIntrptRangeDet"
+    ),
+)
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    config_entry: ConfigEntry,
+    entry: NeakasaConfigEntry,
     async_add_entities: AddEntitiesCallback,
-):
-    """Set up the Sensors."""
-    # This gets the data update coordinator from hass.data as specified in your __init__.py
-    coordinator: NeakasaCoordinator = hass.data[DOMAIN][
-        config_entry.entry_id
-    ].coordinator
-
-    device_info = DeviceInfo(
-        name=coordinator.devicename,
-        manufacturer="Neakasa",
-        identifiers={(DOMAIN, coordinator.deviceid)}
+) -> None:
+    """Set up the switches of every litter box of the account."""
+    async_add_entities(
+        NeakasaSwitch(coordinator, description)
+        for coordinator in entry.runtime_data.coordinators.values()
+        for description in SWITCHES
     )
 
-    # Enumerate all the sensors in your data value from your DataUpdateCoordinator and add an instance of your sensor class
-    # to a list for each one.
-    # This maybe different in your specific case, depending on how your data is structured
-    sensors = [
-        NeakasaSwitch(coordinator, device_info, translation="auto_clean", key="cleanCfg", subkey="active", icon="mdi:vacuum"),
-        NeakasaSwitch(coordinator, device_info, translation="young_cat_mode", key="youngCatMode", visible=False, icon="mdi:cat"),
-        NeakasaSwitch(coordinator, device_info, translation="child_lock", key="childLockOnOff", icon="mdi:lock-alert"),
-        NeakasaSwitch(coordinator, device_info, translation="auto_bury", key="autoBury", icon="mdi:window-closed"),
-        NeakasaSwitch(coordinator, device_info, translation="auto_level", key="autoLevel", icon="mdi:spirit-level"),
-        NeakasaSwitch(coordinator, device_info, translation="silent_mode", key="silentMode", icon="mdi:volume-off"),
-        NeakasaSwitch(coordinator, device_info, translation="auto_recovery", key="autoForceInit", visible=False, icon="mdi:alert-outline"),
-        NeakasaSwitch(coordinator, device_info, translation="unstoppable_cycle", key="bIntrptRangeDet", icon="mdi:cached")
-    ]
 
-    # Create the sensors.
-    async_add_entities(sensors)
+class NeakasaSwitch(NeakasaEntity, SwitchEntity):
+    """A device setting that can be turned on or off."""
 
-class NeakasaSwitch(CoordinatorEntity):
-    
-    _attr_should_poll = False
-    _attr_has_entity_name = True
-    
-    def __init__(self, coordinator: NeakasaCoordinator, deviceinfo: DeviceInfo, translation: str, key: str, subkey: str = None, icon: str = None, visible: bool = True) -> None:
-        super().__init__(coordinator)
-        self.device_info = deviceinfo
-        self.data_key = key
-        self.data_subkey = subkey
-        self.translation_key = translation
-        self.entity_registry_enabled_default = visible
-        self._attr_unique_id = f"{coordinator.deviceid}-{translation}"
-        if icon is not None:
-            self._attr_icon = icon
+    entity_description: NeakasaSwitchEntityDescription
 
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        self.async_write_ha_state()
-    
-    async def async_turn_on(self, **kwargs):
-        await self._set_state(1)
-
-    async def async_turn_off(self, **kwargs):
-        await self._set_state(0)
-
-    async def _set_state(self, state: int):
-        """Helper to set device state."""
-        if self.data_subkey is None:
-            await self.coordinator.setProperty(self.data_key, state)
-            return
-
-        value = getattr(self.coordinator.data, self.data_key, None)
-        value[self.data_subkey] = state
-
-        await self.coordinator.setProperty(self.data_key, value)
+    def __init__(self, coordinator: NeakasaCoordinator, description: NeakasaSwitchEntityDescription) -> None:
+        super().__init__(coordinator, description.key)
+        self.entity_description = description
 
     @property
     def is_on(self) -> bool:
-        """Return the state of the sensor."""
-        value = getattr(self.coordinator.data, self.data_key, None)
+        value = getattr(self.coordinator.data, self.entity_description.data_key)
+        if self.entity_description.subkey is not None:
+            value = (value or {}).get(self.entity_description.subkey)
+        return bool(value)
 
-        if self.data_subkey is None:
-            return value
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self._set(1)
 
-        sub_value = value.get(self.data_subkey, None)
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._set(0)
 
-        return sub_value
-
-    @property
-    def state(self):
-        return STATE_ON if self.is_on else STATE_OFF
+    async def _set(self, state: int) -> None:
+        key = self.entity_description.data_key
+        subkey = self.entity_description.subkey
+        if subkey is None:
+            await self.coordinator.async_set_property(key, state)
+            return
+        # Send a modified copy: the coordinator's data changes only once the
+        # cloud accepted the new value.
+        value = dict(getattr(self.coordinator.data, key) or {})
+        value[subkey] = state
+        await self.coordinator.async_set_property(key, value)

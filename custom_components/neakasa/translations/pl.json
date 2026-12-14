@@ -4,23 +4,42 @@
         "step": {
             "user": {
                 "title": "Konto Neakasa",
-                "description": "Dane logowanie zostaną użyte do pobrania danych z serwera.",
+                "description": "Zaloguj się kontem używanym w aplikacji Neakasa. Zostaną dodane wszystkie kuwety z tego konta.",
                 "data": {
-                    "username": "Nazwa użytkownika",
+                    "username": "E-mail",
                     "password": "Hasło"
                 }
             },
-            "device": {
-                "description": "Wybierz jedno z dostępnych urządzeń.",
+            "reauth_confirm": {
+                "title": "Zaloguj się ponownie",
+                "description": "Chmura Neakasa odrzuciła hasło dla {username}. Wpisz aktualne hasło.",
                 "data": {
-                    "device_id": "ID urządzenia"
+                    "password": "Hasło"
                 }
             }
         },
+        "error": {
+            "invalid_auth": "Nieprawidłowa nazwa użytkownika lub hasło.",
+            "cannot_connect": "Nie można połączyć się z chmurą Neakasa.",
+            "unknown": "Nieoczekiwany błąd."
+        },
         "abort": {
-            "connenction": "Błąd połączenia.",
-            "authentication": "Błąd uwierzytelnienia.",
-            "unknown": "Nieznany błąd."
+            "already_configured": "To konto jest już skonfigurowane.",
+            "reauth_successful": "Hasło zostało zaktualizowane.",
+            "no_devices_found": "Na tym koncie nie znaleziono kuwety Neakasa."
+        }
+    },
+    "options": {
+        "step": {
+            "init": {
+                "title": "Opcje",
+                "data": {
+                    "scan_interval": "Częstotliwość odpytywania (sekundy)"
+                },
+                "data_description": {
+                    "scan_interval": "Jak często pobierany jest stan kuwety z chmury."
+                }
+            }
         }
     },
     "entity": {
@@ -64,6 +83,11 @@
                     "paused": "Wstrzymano",
                     "side_bin_locking_panels_missing": "Brakuje bocznych paneli blokujących pojemnik",
                     "cleaning_interrupted": "Czyszczenie przerwane"
+                },
+                "state_attributes": {
+                    "raw_value": {
+                        "name": "Wartość surowa"
+                    }
                 }
             },
             "sand_state": {
@@ -73,6 +97,11 @@
                     "moderate": "Umiarkowany",
                     "sufficient": "Wystarczający",
                     "overfilled": "Przepełniony"
+                },
+                "state_attributes": {
+                    "raw_value": {
+                        "name": "Wartość surowa"
+                    }
                 }
             },
             "bin_state": {
@@ -81,6 +110,11 @@
                     "normal": "Normalny",
                     "full": "Pełny",
                     "missing": "Poza podstawą"
+                },
+                "state_attributes": {
+                    "raw_value": {
+                        "name": "Wartość surowa"
+                    }
                 }
             }
         },

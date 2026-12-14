@@ -1,0 +1,114 @@
+"""Entity states, including the bugs fixed in the entity rewrite."""
+
+from __future__ import annotations
+
+import pytest
+from homeassistant.const import ATTR_ENTITY_ID, CONF_PASSWORD, CONF_USERNAME, STATE_OFF, STATE_ON, STATE_UNKNOWN
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.neakasa.api import APIConnectionError
+from custom_components.neakasa.const import DOMAIN
+
+from .conftest import PASSWORD, USERNAME, FakeAPI
+
+
+@pytest.fixture
+async def entry(hass: HomeAssistant, cloud) -> MockConfigEntry:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=2,
+        unique_id=USERNAME.lower(),
+        data={CONF_USERNAME: USERNAME, CONF_PASSWORD: PASSWORD},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+async def _refresh(hass: HomeAssistant, entry: MockConfigEntry, iot_id: str = "iot-1") -> None:
+    coordinator = entry.runtime_data.coordinators[iot_id]
+    coordinator._records_cache.mark_as_stale()
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+
+async def test_states(hass: HomeAssistant, entry) -> None:
+    assert hass.states.get("sensor.box_one_cat_litter_level").state == "80"
+    assert hass.states.get("sensor.box_one_device_status").state == "idle"
+    assert hass.states.get("sensor.box_one_cat_litter_state").state == "sufficient"
+    assert hass.states.get("binary_sensor.box_one_garbage_can_full").state == STATE_OFF
+    assert hass.states.get("switch.box_one_child_lock").state == STATE_ON
+    assert hass.states.get("switch.box_one_auto_clean").state == STATE_ON
+    # timezone-aware UTC timestamp
+    assert hass.states.get("sensor.box_one_last_usage").state == "2024-12-07T13:52:00+00:00"
+    cat = hass.states.get("sensor.box_one_cat_mia")
+    assert cat.state == "4.2"
+    assert cat.attributes["unit_of_measurement"] == "kg"
+    assert cat.attributes["state_class"] == "measurement"
+
+
+async def test_unique_ids_are_unchanged(hass: HomeAssistant, entry) -> None:
+    registry = er.async_get(hass)
+    unique_ids = {e.unique_id for e in er.async_entries_for_config_entry(registry, entry.entry_id)}
+    for expected in (
+        "iot-1-sand_percent",
+        "iot-1-current_status",
+        "iot-1-cat-cat-a",
+        "iot-1-clean",
+        "iot-2-auto_clean",
+    ):
+        assert expected in unique_ids
+
+
+async def test_cat_without_recent_visit_is_unknown(hass: HomeAssistant, cloud, entry) -> None:
+    cloud.records["record_list"] = []
+    await _refresh(hass, entry)
+    assert hass.states.get("sensor.box_one_cat_mia").state == STATE_UNKNOWN
+
+
+async def test_new_cat_gets_a_sensor(hass: HomeAssistant, cloud, entry) -> None:
+    cloud.records["cat_list"].append({"id": "cat-b", "name": "Leo"})
+    await _refresh(hass, entry)
+    assert hass.states.get("sensor.box_one_cat_leo") is not None
+
+
+async def test_unknown_status_value(hass: HomeAssistant, cloud, entry) -> None:
+    for value in (8, -1):
+        cloud.properties["iot-1"]["bucketStatus"]["value"] = value
+        await _refresh(hass, entry)
+        state = hass.states.get("sensor.box_one_device_status")
+        assert state.state == STATE_UNKNOWN
+        assert state.attributes["raw_value"] == value
+
+
+async def test_switch_writes_a_copy_and_keeps_state_on_failure(hass: HomeAssistant, cloud, entry) -> None:
+    coordinator = entry.runtime_data.coordinators["iot-1"]
+    original = FakeAPI.setDeviceProperties
+
+    async def fail(self, iot_id, items):
+        raise APIConnectionError("cloud down")
+
+    FakeAPI.setDeviceProperties = fail
+    try:
+        with pytest.raises(HomeAssistantError):
+            await hass.services.async_call(
+                "switch", "turn_off", {ATTR_ENTITY_ID: "switch.box_one_auto_clean"}, blocking=True
+            )
+    finally:
+        FakeAPI.setDeviceProperties = original
+    assert coordinator.data.cleanCfg == {"active": 1, "delay": 5}
+    assert hass.states.get("switch.box_one_auto_clean").state == STATE_ON
+
+    await hass.services.async_call("switch", "turn_off", {ATTR_ENTITY_ID: "switch.box_one_auto_clean"}, blocking=True)
+    assert cloud.set_calls[-1] == ("iot-1", {"cleanCfg": {"active": 0, "delay": 5}})
+    assert hass.states.get("switch.box_one_auto_clean").state == STATE_OFF
+
+
+async def test_buttons(hass: HomeAssistant, cloud, entry) -> None:
+    await hass.services.async_call("button", "press", {ATTR_ENTITY_ID: "button.box_two_clean"}, blocking=True)
+    await hass.services.async_call("button", "press", {ATTR_ENTITY_ID: "button.box_one_level"}, blocking=True)
+    assert cloud.services == [("iot-2", "clean"), ("iot-1", "level")]

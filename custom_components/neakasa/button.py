@@ -1,71 +1,40 @@
-from homeassistant.components.sensor import (
-    SensorDeviceClass,
-    SensorStateClass,
-)
-from homeassistant.components.binary_sensor import (
-    BinarySensorDeviceClass,
-    BinarySensorEntity,
-)
-from homeassistant.const import (
-    STATE_ON,
-    STATE_OFF,
-)
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.device_registry import DeviceInfo
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
-from homeassistant.const import PERCENTAGE
+"""Buttons of a Neakasa litter box."""
 
-from .const import DOMAIN, _LOGGER
+from __future__ import annotations
+
+from homeassistant.components.button import ButtonEntity, ButtonEntityDescription
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+
+from . import NeakasaConfigEntry
 from .coordinator import NeakasaCoordinator
+from .entity import NeakasaEntity
+
+BUTTONS: tuple[ButtonEntityDescription, ...] = (
+    ButtonEntityDescription(key="clean", translation_key="clean"),
+    ButtonEntityDescription(key="level", translation_key="level"),
+)
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    config_entry: ConfigEntry,
+    entry: NeakasaConfigEntry,
     async_add_entities: AddEntitiesCallback,
-):
-    """Set up the Sensors."""
-    # This gets the data update coordinator from hass.data as specified in your __init__.py
-    coordinator: NeakasaCoordinator = hass.data[DOMAIN][
-        config_entry.entry_id
-    ].coordinator
-
-    device_info = DeviceInfo(
-        name=coordinator.devicename,
-        manufacturer="Neakasa",
-        identifiers={(DOMAIN, coordinator.deviceid)}
+) -> None:
+    """Set up the buttons of every litter box of the account."""
+    async_add_entities(
+        NeakasaButton(coordinator, description)
+        for coordinator in entry.runtime_data.coordinators.values()
+        for description in BUTTONS
     )
 
-    # Enumerate all the sensors in your data value from your DataUpdateCoordinator and add an instance of your sensor class
-    # to a list for each one.
-    # This maybe different in your specific case, depending on how your data is structured
-    sensors = [
-        NeakasaButton(coordinator, device_info, translation="clean", service="clean"),
-        NeakasaButton(coordinator, device_info, translation="level", service="level")
-    ]
 
-    # Create the sensors.
-    async_add_entities(sensors)
+class NeakasaButton(NeakasaEntity, ButtonEntity):
+    """Starts a cleaning or leveling cycle."""
 
-class NeakasaButton(CoordinatorEntity):
-    
-    _attr_should_poll = False
-    _attr_has_entity_name = True
-    
-    def __init__(self, coordinator: NeakasaCoordinator, deviceinfo: DeviceInfo, translation: str, service: str, icon: str = None, visible: bool = True) -> None:
-        super().__init__(coordinator)
-        self.device_info = deviceinfo
-        self.service_key = service
-        self.translation_key = translation
-        self.entity_registry_enabled_default = visible
-        self._attr_unique_id = f"{coordinator.deviceid}-{translation}"
-        if icon is not None:
-            self._attr_icon = icon
+    def __init__(self, coordinator: NeakasaCoordinator, description: ButtonEntityDescription) -> None:
+        super().__init__(coordinator, description.key)
+        self.entity_description = description
 
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        self.async_write_ha_state()
-
-    async def _async_press_action(self) -> None:
-        await self.coordinator.invokeService(self.service_key)
+    async def async_press(self) -> None:
+        await self.coordinator.async_invoke_service(self.entity_description.key)

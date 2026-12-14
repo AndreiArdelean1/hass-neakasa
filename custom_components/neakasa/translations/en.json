@@ -3,24 +3,43 @@
     "config": {
         "step": {
             "user": {
-                "title": "Neakasa Setup",
-                "description": "The credentials will be used to pull the data from the server.",
+                "title": "Neakasa account",
+                "description": "Sign in with the account you use in the Neakasa app. All litter boxes on the account are added.",
                 "data": {
-                    "username": "Username",
+                    "username": "Email",
                     "password": "Password"
                 }
             },
-            "device": {
-                "description": "Select one of the available device ids.",
+            "reauth_confirm": {
+                "title": "Sign in again",
+                "description": "The Neakasa cloud rejected the password for {username}. Enter the current password.",
                 "data": {
-                    "device_id": "Device ID"
+                    "password": "Password"
                 }
             }
         },
+        "error": {
+            "invalid_auth": "Invalid username or password.",
+            "cannot_connect": "Could not connect to the Neakasa cloud.",
+            "unknown": "Unexpected error."
+        },
         "abort": {
-            "connenction": "Error during connection.",
-            "authentication": "Error during authentication.",
-            "unknown": "Unknown Error"
+            "already_configured": "This account is already configured.",
+            "reauth_successful": "The password was updated.",
+            "no_devices_found": "No Neakasa litter box was found on this account."
+        }
+    },
+    "options": {
+        "step": {
+            "init": {
+                "title": "Options",
+                "data": {
+                    "scan_interval": "Polling interval (seconds)"
+                },
+                "data_description": {
+                    "scan_interval": "How often the litter box status is fetched from the cloud."
+                }
+            }
         }
     },
     "entity": {
@@ -64,6 +83,11 @@
                     "paused": "Paused",
                     "side_bin_locking_panels_missing": "Side bin locking panels missing",
                     "cleaning_interrupted": "Cleaning interrupted"
+                },
+                "state_attributes": {
+                    "raw_value": {
+                        "name": "Raw value"
+                    }
                 }
             },
             "sand_state": {
@@ -73,6 +97,11 @@
                     "moderate": "Moderate",
                     "sufficient": "Sufficient",
                     "overfilled": "Overfilled"
+                },
+                "state_attributes": {
+                    "raw_value": {
+                        "name": "Raw value"
+                    }
                 }
             },
             "bin_state": {
@@ -81,6 +110,11 @@
                     "normal": "Normal",
                     "full": "Garbage can full",
                     "missing": "Not in position"
+                },
+                "state_attributes": {
+                    "raw_value": {
+                        "name": "Raw value"
+                    }
                 }
             }
         },

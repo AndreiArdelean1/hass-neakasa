@@ -1,27 +1,36 @@
+"""Data update coordinator for one Neakasa litter box."""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import timedelta
-import logging
-from typing import Optional, Any, Awaitable, Callable
+from typing import Any, TypeVar
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import (
-    CONF_DEVICE_ID,
-    CONF_FRIENDLY_NAME,
-    CONF_USERNAME,
-    CONF_PASSWORD,
-)
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
-from datetime import datetime
 
-from .api import NeakasaAPI, APIAuthError, APIConnectionError
+from .account import NeakasaAccount
+from .api import APIAuthError, APIConnectionError, APIInvalidCredentials, APISessionExpired, NeakasaAPI
+from .const import _LOGGER, CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN
 from .value_cacher import ValueCacher
-from .const import DOMAIN, _LOGGER
+
+T = TypeVar("T")
+
+# When the cloud fails, keep showing the last good device data for this long
+# before the entities become unavailable.
+PROPERTIES_GRACE_PERIOD = timedelta(minutes=5)
+# How old a session must be before a records failure triggers a new login.
+RECORDS_RELOGIN_AFTER = timedelta(hours=1)
+# Rejected logins in a row before the user is asked to sign in again.
+CREDENTIAL_REJECTIONS_BEFORE_REAUTH = 3
+
 
 @dataclass
 class NeakasaAPIData:
-    """Class to hold api data."""
+    """Parsed state of a litter box."""
 
     binFullWaitReset: bool
     cleanCfg: dict[str, Any]
@@ -38,221 +47,154 @@ class NeakasaAPIData:
     autoForceInit: bool
     bIntrptRangeDet: bool
     stayTime: int
-    lastUse: int
-    cat_list: list[object] = field(default_factory=list)
-    record_list: list[object] = field(default_factory=list)
+    lastUse: int | None
+    cat_list: list[dict[str, Any]] = field(default_factory=list)
+    record_list: list[dict[str, Any]] = field(default_factory=list)
 
-class NeakasaCoordinator(DataUpdateCoordinator):
-    """My coordinator."""
 
-    data: NeakasaAPIData
+def parse_device_data(properties: dict[str, Any], records: dict[str, Any]) -> NeakasaAPIData:
+    """Turn the cloud's property and record payloads into NeakasaAPIData.
 
-    def __init__(self, hass: HomeAssistant, config_entry: ConfigEntry) -> None:
-        """Initialize coordinator."""
+    Raises KeyError or TypeError when a required property is missing.
+    """
 
-        # Set variables from values entered in config flow setup
-        self.deviceid = config_entry.data[CONF_DEVICE_ID]
-        self.devicename = config_entry.data[CONF_FRIENDLY_NAME]
-        self.username = config_entry.data[CONF_USERNAME]
-        self.password = config_entry.data[CONF_PASSWORD]
+    def value(key: str) -> Any:
+        return properties[key]["value"]
 
-        self._deviceName = None
-        self.lastUseDate = None
+    cat_left = properties.get("catLeft") or {}
+    return NeakasaAPIData(
+        binFullWaitReset=value("binFullWaitReset") == 1,
+        cleanCfg=dict(value("cleanCfg")),
+        youngCatMode=value("youngCatMode") == 1,
+        childLockOnOff=value("childLockOnOff") == 1,
+        autoBury=value("autoBury") == 1,
+        autoLevel=value("autoLevel") == 1,
+        silentMode=value("silentMode") == 1,
+        autoForceInit=value("autoForceInit") == 1,
+        bIntrptRangeDet=value("bIntrptRangeDet") == 1,
+        sandLevelPercent=value("Sand")["percent"],
+        sandLevelState=value("Sand")["level"],
+        wifiRssi=value("NetWorkStatus")["WiFi_RSSI"],
+        bucketStatus=value("bucketStatus"),
+        room_of_bin=value("room_of_bin"),
+        stayTime=(cat_left.get("value") or {}).get("stayTime", 0),
+        lastUse=cat_left.get("time"),
+        cat_list=list(records.get("cat_list") or []),
+        record_list=list(records.get("record_list") or []),
+    )
 
-        self._recordsCache = ValueCacher(refresh_after=timedelta(minutes=30), discard_after=timedelta(hours=4))
-        self._devicePropertiesCache = ValueCacher(refresh_after=timedelta(seconds=0), discard_after=timedelta(minutes=30))
 
-        # Initialise DataUpdateCoordinator
+class NeakasaCoordinator(DataUpdateCoordinator[NeakasaAPIData]):
+    """Polls one litter box."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        config_entry: ConfigEntry,
+        account: NeakasaAccount,
+        device: dict[str, Any],
+    ) -> None:
+        self.account = account
+        self.deviceid: str = device["iotId"]
+        self.device_name: str = device.get("deviceName") or self.deviceid
+        self.device = device
+        self.last_properties: dict[str, Any] | None = None
+        self._last_use = None
+
+        self._records_cache = ValueCacher(refresh_after=timedelta(minutes=30), discard_after=timedelta(hours=4))
+        self._properties_cache = ValueCacher(refresh_after=timedelta(seconds=0), discard_after=PROPERTIES_GRACE_PERIOD)
+
         super().__init__(
             hass,
             _LOGGER,
-            name=f"{DOMAIN} ({config_entry.unique_id})",
-            # Method to call on every update interval.
-            update_method=self.async_update_data,
-            # Polling interval. Will only be polled if there are subscribers.
-            update_interval=timedelta(seconds=60),
+            config_entry=config_entry,
+            name=f"{DOMAIN} ({self.deviceid})",
+            update_interval=timedelta(seconds=config_entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)),
         )
 
-        # API will be obtained from the shared manager when needed
-        self.api = None
-        
+    async def _with_api(self, call: Callable[[NeakasaAPI], Awaitable[T]]) -> T:
+        """Run a cloud call, logging in again once if the session expired."""
+        api = await self.account.async_get_api()
+        try:
+            return await call(api)
+        except APIInvalidCredentials:
+            raise
+        except (APISessionExpired, APIAuthError):
+            _LOGGER.debug("Session for %s expired, logging in again", self.device_name)
+            api = await self.account.async_get_api(stale=api)
+            return await call(api)
 
-    async def setProperty(self, key: str, value: Any):
-        from . import get_shared_api
-        api = await get_shared_api(self.hass, self.username, self.password)
-        await api.setDeviceProperties(self.deviceid, {key: value})
-        #update data
+    async def _fetch_records(self) -> dict[str, Any]:
+        """Fetch cat records; they come from a separate server with its own token.
+
+        That token is renewed by logging in again, which also signs the
+        mobile app out, so this happens at most once per RECORDS_RELOGIN_AFTER.
+        """
+        try:
+            return await self._with_api(lambda api: api.getRecords(self.device_name))
+        except APIInvalidCredentials:
+            raise
+        except (APIAuthError, APIConnectionError):
+            if not self.account.logged_in_longer_than(RECORDS_RELOGIN_AFTER.total_seconds()):
+                raise
+            _LOGGER.debug("Records for %s failed, logging in again", self.device_name)
+            api = await self.account.async_get_api(stale=self.account.current_api)
+            return await api.getRecords(self.device_name)
+
+    async def _async_update_data(self) -> NeakasaAPIData:
+        try:
+            properties = await self._properties_cache.get_or_update(
+                lambda: self._with_api(lambda api: api.getDeviceProperties(self.deviceid)),
+                reraise=(APIInvalidCredentials,),
+            )
+            last_use = (properties.get("catLeft") or {}).get("time")
+            if last_use != self._last_use:
+                self._records_cache.mark_as_stale()
+                self._last_use = last_use
+            try:
+                records = await self._records_cache.get_or_update(self._fetch_records, reraise=(APIInvalidCredentials,))
+            except APIInvalidCredentials:
+                raise
+            except (APIAuthError, APIConnectionError) as err:
+                # Only the cat sensors depend on records; keep the rest working.
+                _LOGGER.debug("No cat records for %s: %s", self.device_name, err)
+                records = {}
+        except APIInvalidCredentials as err:
+            if self.account.credential_rejections >= CREDENTIAL_REJECTIONS_BEFORE_REAUTH:
+                raise ConfigEntryAuthFailed("The Neakasa cloud rejected the username or password") from err
+            raise UpdateFailed(f"The Neakasa cloud rejected the login: {err}") from err
+        except (APIAuthError, APIConnectionError) as err:
+            raise UpdateFailed(f"Error talking to the Neakasa cloud: {err}") from err
+
+        self.last_properties = properties
+        try:
+            return parse_device_data(properties, records)
+        except (KeyError, TypeError) as err:
+            _LOGGER.warning(
+                "Unexpected data from the Neakasa cloud for %s (missing or invalid %s)",
+                self.device_name,
+                err,
+            )
+            raise UpdateFailed("Unexpected data from the Neakasa cloud") from err
+
+    async def async_set_property(self, key: str, value: Any) -> None:
+        """Write a device property, then update the local state."""
+        try:
+            await self._with_api(lambda api: api.setDeviceProperties(self.deviceid, {key: value}))
+        except (APIAuthError, APIConnectionError) as err:
+            raise HomeAssistantError(f"Could not change {key} on {self.device_name}: {err}") from err
         setattr(self.data, key, value)
         self.async_set_updated_data(self.data)
 
-    async def invokeService(self, service: str):
-        from . import get_shared_api
-        api = await get_shared_api(self.hass, self.username, self.password)
-        match service:
-            case 'clean':
-                return await api.cleanNow(self.deviceid)
-            case 'level':
-                return await api.sandLeveling(self.deviceid)
-        raise Exception('cannot find service to invoke')
-
-    async def _getDeviceName(self):
-        if self._deviceName is not None:
-            return self._deviceName
-
-        """get deviceName by iotId"""
-        from . import get_shared_api
-        api = await get_shared_api(self.hass, self.username, self.password)
-        devices = await api.getDevices()
-        devices = list(filter(lambda devices: devices['iotId'] == self.deviceid, devices))
-        if(len(devices) == 0):
-            raise APIConnectionError("iotId not found in device list")
-        deviceName = devices[0]['deviceName']
-        self._deviceName = deviceName
-        return deviceName
-
-    async def _getRecords(self):
-        async def fetch():
-            deviceName = await self._getDeviceName()
-            from . import get_shared_api
-            api = await get_shared_api(self.hass, self.username, self.password)
-            return await api.getRecords(deviceName)
-
-        return await self._recordsCache.get_or_update(fetch)
-
-    async def _getDeviceProperties(self):
-        async def fetch():
-            from . import get_shared_api
-            api = await get_shared_api(self.hass, self.username, self.password)
-            # Remember the instance in use so a reconnect drops only this one.
-            self.api = api
-            return await api.getDeviceProperties(self.deviceid)
-
-        return await self._devicePropertiesCache.get_or_update(fetch)
-
-    async def async_update_data(self):
-        """Fetch data from API endpoint.
-
-        This is the place to pre-process the data to lookup tables
-        so entities can quickly look up their data.
-        """
+    async def async_invoke_service(self, service: str) -> None:
+        """Start a cleaning or leveling cycle."""
+        calls = {
+            "clean": lambda api: api.cleanNow(self.deviceid),
+            "level": lambda api: api.sandLeveling(self.deviceid),
+        }
+        if service not in calls:
+            raise ValueError(f"Unknown Neakasa service {service}")
         try:
-            devicedata = await self._getDeviceProperties()
-            
-            newLastUseDate = devicedata['catLeft']['time']
-
-            if self.lastUseDate != newLastUseDate:
-                self._recordsCache.mark_as_stale()
-
-            self.lastUseDate = newLastUseDate
-            
-            records = await self._getRecords()
-
-            try:
-                return NeakasaAPIData(
-                    binFullWaitReset=devicedata['binFullWaitReset']['value'] == 1, #-> Abfalleimer voll
-                    cleanCfg=devicedata['cleanCfg']['value'],
-                    youngCatMode=devicedata['youngCatMode']['value'] == 1, #-> Kätzchen Modus
-                    childLockOnOff=devicedata['childLockOnOff']['value'] == 1, #-> Kindersicherung
-                    autoBury=devicedata['autoBury']['value'] == 1, #-> automatische Abdeckung
-                    autoLevel=devicedata['autoLevel']['value'] == 1, #-> automatische Nivellierung
-                    silentMode=devicedata['silentMode']['value'] == 1, #-> Stiller Modus
-                    autoForceInit=devicedata['autoForceInit']['value'] == 1, #-> automatische Wiederherstellung
-                    bIntrptRangeDet=devicedata['bIntrptRangeDet']['value'] == 1, #-> Unaufhaltsamer Kreislauf
-                    sandLevelPercent=devicedata['Sand']['value']['percent'], #-> Katzenstreu Prozent
-                    wifiRssi=devicedata['NetWorkStatus']['value']['WiFi_RSSI'], #-> WLAN RSSI
-                    bucketStatus=devicedata['bucketStatus']['value'], #-> Aktueller Status [0=Leerlauf,2=Reinigung,3=Nivellierung]
-                    room_of_bin=devicedata['room_of_bin']['value'], #-> Abfalleimer [2=nicht in Position,0=Normal]
-                    sandLevelState=devicedata['Sand']['value']['level'], #-> Katzenstreu [0=Unzureichend,1=Mäßig,2=Ausreichend]
-                    stayTime=devicedata['catLeft']['value'].get('stayTime', 0),
-                    lastUse=newLastUseDate,
-
-                    cat_list=records['cat_list'],
-                    record_list=records['record_list']
-                )
-            except Exception as err:
-                _LOGGER.error(err)
-                # This will show entities as unavailable by raising UpdateFailed exception
-                raise UpdateFailed(f"Got no data from api, please try to restart your litter box.") from err
-        except APIAuthError as err:
-            _LOGGER.warning(f"Authentication error for device {self.devicename}, attempting to reconnect: {err}")
-            try:
-                # Force reconnection of the API
-                from . import force_reconnect_api
-                api = await force_reconnect_api(self.hass, self.username, self.password, self.api)
-                _LOGGER.info(f"Successfully reconnected API for device {self.devicename}")
-                # Retry the data fetch after reconnection
-                devicedata = await api.getDeviceProperties(self.deviceid)
-                # Continue with the rest of the data processing...
-                newLastUseDate = devicedata['catLeft']['time']
-                if self.lastUseDate != newLastUseDate:
-                    self._recordsCache.mark_as_stale()
-                self.lastUseDate = newLastUseDate
-                records = await self._getRecords()
-                
-                return NeakasaAPIData(
-                    binFullWaitReset=devicedata['binFullWaitReset']['value'] == 1,
-                    cleanCfg=devicedata['cleanCfg']['value'],
-                    youngCatMode=devicedata['youngCatMode']['value'] == 1,
-                    childLockOnOff=devicedata['childLockOnOff']['value'] == 1,
-                    autoBury=devicedata['autoBury']['value'] == 1,
-                    autoLevel=devicedata['autoLevel']['value'] == 1,
-                    silentMode=devicedata['silentMode']['value'] == 1,
-                    autoForceInit=devicedata['autoForceInit']['value'] == 1,
-                    bIntrptRangeDet=devicedata['bIntrptRangeDet']['value'] == 1,
-                    sandLevelPercent=devicedata['Sand']['value']['percent'],
-                    wifiRssi=devicedata['NetWorkStatus']['value']['WiFi_RSSI'],
-                    bucketStatus=devicedata['bucketStatus']['value'],
-                    room_of_bin=devicedata['room_of_bin']['value'],
-                    sandLevelState=devicedata['Sand']['value']['level'],
-                    stayTime=devicedata['catLeft']['value'].get('stayTime', 0),
-                    lastUse=newLastUseDate,
-                    cat_list=records['cat_list'],
-                    record_list=records['record_list']
-                )
-            except Exception as reconnect_err:
-                _LOGGER.error(f"Failed to reconnect API for device {self.devicename}: {reconnect_err}")
-                raise UpdateFailed(f"Authentication failed and reconnection failed: {err}") from err
-        except APIConnectionError as err:
-            # Check if this is an identityId error, which indicates authentication issues
-            if "identityId is blank" in str(err):
-                _LOGGER.debug(f"IdentityId error for device {self.devicename}, attempting automatic reconnection")
-                try:
-                    # Clear the shared API to force a fresh connection
-                    from . import force_reconnect_api
-                    api = await force_reconnect_api(self.hass, self.username, self.password, self.api)
-                    _LOGGER.debug(f"Successfully reconnected API for device {self.devicename}")
-                    # Retry the data fetch after reconnection
-                    devicedata = await api.getDeviceProperties(self.deviceid)
-                    # Continue with the rest of the data processing...
-                    newLastUseDate = devicedata['catLeft']['time']
-                    if self.lastUseDate != newLastUseDate:
-                        self._recordsCache.mark_as_stale()
-                    self.lastUseDate = newLastUseDate
-                    records = await self._getRecords()
-                    
-                    return NeakasaAPIData(
-                        binFullWaitReset=devicedata['binFullWaitReset']['value'] == 1,
-                        cleanCfg=devicedata['cleanCfg']['value'],
-                        youngCatMode=devicedata['youngCatMode']['value'] == 1,
-                        childLockOnOff=devicedata['childLockOnOff']['value'] == 1,
-                        autoBury=devicedata['autoBury']['value'] == 1,
-                        autoLevel=devicedata['autoLevel']['value'] == 1,
-                        silentMode=devicedata['silentMode']['value'] == 1,
-                        autoForceInit=devicedata['autoForceInit']['value'] == 1,
-                        bIntrptRangeDet=devicedata['bIntrptRangeDet']['value'] == 1,
-                        sandLevelPercent=devicedata['Sand']['value']['percent'],
-                        wifiRssi=devicedata['NetWorkStatus']['value']['WiFi_RSSI'],
-                        bucketStatus=devicedata['bucketStatus']['value'],
-                        room_of_bin=devicedata['room_of_bin']['value'],
-                        sandLevelState=devicedata['Sand']['value']['level'],
-                        stayTime=devicedata['catLeft']['value'].get('stayTime', 0),
-                        lastUse=newLastUseDate,
-                        cat_list=records['cat_list'],
-                        record_list=records['record_list']
-                    )
-                except Exception as reconnect_err:
-                    _LOGGER.error(f"Failed to reconnect API after identityId error for device {self.devicename}: {reconnect_err}")
-                    raise UpdateFailed(f"IdentityId error and reconnection failed: {err}") from err
-            else:
-                _LOGGER.error(f"API connection error for device {self.devicename}: {err}")
-                raise UpdateFailed(err) from err
+            await self._with_api(calls[service])
+        except (APIAuthError, APIConnectionError) as err:
+            raise HomeAssistantError(f"Could not start {service} on {self.device_name}: {err}") from err

@@ -3,24 +3,43 @@
     "config": {
         "step": {
             "user": {
-                "title": "Neakasa Einrichtung",
-                "description": "Diese Anmeldeinformationen werden verwendet, um die Daten vom Server abzurufen.",
+                "title": "Neakasa-Konto",
+                "description": "Melde dich mit dem Konto aus der Neakasa-App an. Alle Katzentoiletten des Kontos werden hinzugefügt.",
                 "data": {
-                    "username": "Benutzername",
-                    "password": "Kennwort"
+                    "username": "E-Mail",
+                    "password": "Passwort"
                 }
             },
-            "device": {
-                "description": "Wähle eins der Geräte aus.",
+            "reauth_confirm": {
+                "title": "Erneut anmelden",
+                "description": "Die Neakasa-Cloud hat das Passwort für {username} abgelehnt. Gib das aktuelle Passwort ein.",
                 "data": {
-                    "device_id": "Geräte ID"
+                    "password": "Passwort"
                 }
             }
         },
+        "error": {
+            "invalid_auth": "Ungültiger Benutzername oder ungültiges Passwort.",
+            "cannot_connect": "Keine Verbindung zur Neakasa-Cloud möglich.",
+            "unknown": "Unerwarteter Fehler."
+        },
         "abort": {
-            "connenction": "Fehler bei dem Verbindungsaufbau.",
-            "authentication": "Fehler bei der Authentifizierung.",
-            "unknown": "Unbekannter Fehler."
+            "already_configured": "Dieses Konto ist bereits eingerichtet.",
+            "reauth_successful": "Das Passwort wurde aktualisiert.",
+            "no_devices_found": "Auf diesem Konto wurde keine Neakasa-Katzentoilette gefunden."
+        }
+    },
+    "options": {
+        "step": {
+            "init": {
+                "title": "Optionen",
+                "data": {
+                    "scan_interval": "Abfrageintervall (Sekunden)"
+                },
+                "data_description": {
+                    "scan_interval": "Wie oft der Status der Katzentoilette aus der Cloud abgerufen wird."
+                }
+            }
         }
     },
     "entity": {
@@ -38,9 +57,6 @@
             }
         },
         "sensor": {
-            "auto_clean": {
-                "name": "Automatische Reinigung"
-            },
             "cat_sensor": {
                 "name": "Katze {name}"
             },
@@ -67,6 +83,11 @@
                     "paused": "Angehalten",
                     "side_bin_locking_panels_missing": "Seitliche Verriegelungspaneele fehlen",
                     "cleaning_interrupted": "Reinigung unterbrochen"
+                },
+                "state_attributes": {
+                    "raw_value": {
+                        "name": "Rohwert"
+                    }
                 }
             },
             "sand_state": {
@@ -76,6 +97,11 @@
                     "moderate": "Mäßig",
                     "sufficient": "Ausreichend",
                     "overfilled": "Überschuss"
+                },
+                "state_attributes": {
+                    "raw_value": {
+                        "name": "Rohwert"
+                    }
                 }
             },
             "bin_state": {
@@ -84,10 +110,18 @@
                     "normal": "Normal",
                     "full": "Bitte leeren",
                     "missing": "Nicht in Position"
+                },
+                "state_attributes": {
+                    "raw_value": {
+                        "name": "Rohwert"
+                    }
                 }
             }
         },
         "switch": {
+            "auto_clean": {
+                "name": "Automatische Reinigung"
+            },
             "young_cat_mode": {
                 "name": "Kätzchen Modus"
             },

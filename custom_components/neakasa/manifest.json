@@ -1,11 +1,17 @@
 {
   "domain": "neakasa",
   "name": "Neakasa",
-  "codeowners": ["@timniklas"],
+  "codeowners": ["@AndreiArdelean1"],
   "config_flow": true,
-  "documentation": "https://github.com/timniklas/hass-neakasa",
+  "documentation": "https://github.com/AndreiArdelean1/hass-neakasa",
   "iot_class": "cloud_polling",
-  "issue_tracker": "https://github.com/timniklas/hass-neakasa/issues",
+  "issue_tracker": "https://github.com/AndreiArdelean1/hass-neakasa/issues",
+  "loggers": [
+    "Tea",
+    "alibabacloud_apigateway_util",
+    "alibabacloud_iot_api_gateway",
+    "alibabacloud_tea_util"
+  ],
   "requirements": [
     "alibabacloud_iot_api_gateway==0.0.4",
     "alibabacloud_tea_util==0.3.15",
