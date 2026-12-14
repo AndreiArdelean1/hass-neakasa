@@ -334,7 +334,6 @@ class NeakasaAPI:
             else:
                 # For other errors, log as error since they're not automatically recoverable
                 _LOGGER.error(f"API Error - Code: {response_data['code']}, Message: {response_data['message']}")
-                _LOGGER.error(f"iotToken: {self._iotToken[:20] if hasattr(self, '_iotToken') and self._iotToken else 'None'}...")
                 raise APIConnectionError("Error getting device properties: " + response_data['message'])
         return response_data['data']
 

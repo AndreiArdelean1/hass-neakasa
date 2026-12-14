@@ -28,68 +28,76 @@ class RuntimeData:
     cancel_update_listener: Callable
 
 
-# Global shared API instances and locks
+# Global shared API instances and locks, keyed by account (lower-cased username).
+# The password is deliberately not part of the key so it is not copied around in memory.
 _shared_apis: Dict[str, NeakasaAPI] = {}
 _shared_locks: Dict[str, asyncio.Lock] = {}
 
 
-async def get_shared_api(hass: HomeAssistant, username: str, password: str) -> NeakasaAPI:
-    """Get or create a shared API instance for the given credentials."""
-    credentials_key = f"{username}:{password}"
-    
-    # Initialize lock for this credential set if it doesn't exist
-    if credentials_key not in _shared_locks:
-        _shared_locks[credentials_key] = asyncio.Lock()
-    
+def _account_key(username: str) -> str:
+    return username.strip().lower()
+
+
+def mask_username(username: str) -> str:
+    """Return a masked form of the account name that is safe to write to logs."""
+    name, sep, domain = username.partition("@")
+    masked = (name[:1] + "***") if name else "***"
+    return f"{masked}{sep}{domain}"
+
+
+def _get_lock(key: str) -> asyncio.Lock:
+    # Locks are never removed: deleting a lock that another coroutine holds or
+    # waits on would let a second, concurrent login start with a new lock.
+    lock = _shared_locks.get(key)
+    if lock is None:
+        lock = _shared_locks[key] = asyncio.Lock()
+    return lock
+
+
+async def get_shared_api(
+    hass: HomeAssistant, username: str, password: str, force_reconnect: bool = False
+) -> NeakasaAPI:
+    """Get or create a shared API instance for the given account."""
+    key = _account_key(username)
+    masked = mask_username(username)
+
     # Use lock to prevent concurrent authentication attempts
-    async with _shared_locks[credentials_key]:
-        # Check if we already have a valid API instance for these credentials
-        if credentials_key in _shared_apis:
-            api = _shared_apis[credentials_key]
-            # If the API is connected and has valid tokens, return it
-            if api.connected and hasattr(api, '_iotToken') and api._iotToken:
-                _LOGGER.debug(f"Reusing existing shared API instance for {username}")
+    async with _get_lock(key):
+        api = _shared_apis.get(key)
+        if api is not None:
+            if force_reconnect:
+                _LOGGER.debug("Forcing reconnect of shared API instance for %s", masked)
+                del _shared_apis[key]
+            elif api.connected and getattr(api, "_iotToken", None):
+                _LOGGER.debug("Reusing existing shared API instance for %s", masked)
                 return api
             else:
-                # Clear invalid API instance
-                _LOGGER.debug(f"Clearing invalid API instance for {username} (connected: {api.connected}, has_token: {hasattr(api, '_iotToken') and api._iotToken})")
-                del _shared_apis[credentials_key]
-        
+                _LOGGER.debug("Clearing invalid API instance for %s", masked)
+                del _shared_apis[key]
+
         # Create new API instance
         session = async_get_clientsession(hass)
         api = NeakasaAPI(session, hass.async_add_executor_job)
-        
+
         try:
-            # Authenticate the API
-            _LOGGER.debug(f"Authenticating new shared API instance for {username}")
+            _LOGGER.debug("Authenticating new shared API instance for %s", masked)
             await api.connect(username, password)
-            _shared_apis[credentials_key] = api
-            _LOGGER.debug(f"Successfully created and authenticated shared API instance for {username}")
-            return api
         except Exception as e:
-            _LOGGER.error(f"Failed to authenticate shared API for {username}: {e}")
+            _LOGGER.error("Failed to authenticate shared API for %s: %s", masked, e)
             raise
+        _shared_apis[key] = api
+        _LOGGER.debug("Successfully authenticated shared API instance for %s", masked)
+        return api
 
 
-def clear_shared_api(username: str, password: str):
-    """Clear the shared API instance for the given credentials."""
-    credentials_key = f"{username}:{password}"
-    if credentials_key in _shared_apis:
-        del _shared_apis[credentials_key]
-    if credentials_key in _shared_locks:
-        del _shared_locks[credentials_key]
+def clear_shared_api(username: str) -> None:
+    """Drop the shared API instance for the given account (the lock is kept)."""
+    _shared_apis.pop(_account_key(username), None)
 
 
 async def force_reconnect_api(hass: HomeAssistant, username: str, password: str) -> NeakasaAPI:
-    """Force reconnection of the API for the given credentials."""
-    credentials_key = f"{username}:{password}"
-    
-    # Clear existing instance
-    if credentials_key in _shared_apis:
-        del _shared_apis[credentials_key]
-    
-    # Get a fresh API instance
-    return await get_shared_api(hass, username, password)
+    """Force reconnection of the API for the given account."""
+    return await get_shared_api(hass, username, password, force_reconnect=True)
 
 
 async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> bool:
@@ -150,23 +158,17 @@ async def async_unload_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> 
         # Get coordinator info before removing the entry
         coordinator = hass.data[DOMAIN][config_entry.entry_id].coordinator
         username = coordinator.username
-        password = coordinator.password
-        
+
         # Remove the entry from hass data
         hass.data[DOMAIN].pop(config_entry.entry_id)
-        
-        # Check if any other devices are using the same credentials
-        other_devices_using_creds = False
-        for entry_id, runtime_data in hass.data[DOMAIN].items():
-            other_coordinator = runtime_data.coordinator
-            if (other_coordinator.username == username and 
-                other_coordinator.password == password):
-                other_devices_using_creds = True
-                break
-        
-        # Only clear the shared API if no other devices are using these credentials
-        if not other_devices_using_creds:
-            clear_shared_api(username, password)
+
+        # Only clear the shared API if no other device uses the same account
+        other_devices_using_account = any(
+            _account_key(runtime_data.coordinator.username) == _account_key(username)
+            for runtime_data in hass.data[DOMAIN].values()
+        )
+        if not other_devices_using_account:
+            clear_shared_api(username)
 
     # Return that unloading was successful.
     return unload_ok

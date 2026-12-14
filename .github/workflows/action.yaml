@@ -6,6 +6,9 @@ on:
   schedule:
     - cron: "0 0 * * *"
 
+permissions:
+  contents: read
+
 jobs:
   hacs:
     name: HACS Action
@@ -13,6 +16,6 @@ jobs:
     if: github.ref == 'refs/heads/main'
     steps:
       - name: HACS Action
-        uses: "hacs/action@main"
+        uses: "hacs/action@d556e736723344f83838d08488c983a15381059a" # 22.5.0
         with:
           category: "integration"

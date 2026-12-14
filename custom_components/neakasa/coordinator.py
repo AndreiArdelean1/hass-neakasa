@@ -216,8 +216,7 @@ class NeakasaCoordinator(DataUpdateCoordinator):
                 _LOGGER.debug(f"IdentityId error for device {self.devicename}, attempting automatic reconnection")
                 try:
                     # Clear the shared API to force a fresh connection
-                    from . import clear_shared_api, force_reconnect_api
-                    clear_shared_api(self.username, self.password)
+                    from . import force_reconnect_api
                     api = await force_reconnect_api(self.hass, self.username, self.password)
                     _LOGGER.debug(f"Successfully reconnected API for device {self.devicename}")
                     # Retry the data fetch after reconnection

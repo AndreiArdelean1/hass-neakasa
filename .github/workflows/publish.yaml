@@ -5,13 +5,18 @@ on:
     types:
       - published
 
+permissions:
+  contents: read
+
 jobs:
   release:
     name: Release
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout the repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Get integration information
         id: information
         run: |
@@ -20,16 +25,21 @@ jobs:
       - name: Adjust version number
         if: ${{ github.event_name == 'release' }}
         shell: bash
+        env:
+          TAG_NAME: ${{ github.event.release.tag_name }}
+          INTEGRATION: ${{ steps.information.outputs.name }}
         run: |
-          yq -i -o json '.version="${{ github.event.release.tag_name }}"' \
-            "${{ github.workspace }}/custom_components/${{ steps.information.outputs.name }}/manifest.json"
+          yq -i -o json '.version = strenv(TAG_NAME)' \
+            "$GITHUB_WORKSPACE/custom_components/$INTEGRATION/manifest.json"
       - name: Create zip file for the integration
         shell: bash
+        env:
+          INTEGRATION: ${{ steps.information.outputs.name }}
         run: |
-          cd "${{ github.workspace }}/custom_components/${{ steps.information.outputs.name }}"
-          zip ${{ steps.information.outputs.name }}.zip -r ./
+          cd "$GITHUB_WORKSPACE/custom_components/$INTEGRATION"
+          zip "$INTEGRATION.zip" -r ./
       - name: Upload the zipfile as a release asset
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         if: ${{ github.event_name == 'release' }}
         with:
           files: ${{ github.workspace }}/custom_components/${{ steps.information.outputs.name }}/${{ steps.information.outputs.name }}.zip

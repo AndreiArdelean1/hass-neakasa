@@ -7,8 +7,10 @@
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/timniklas/hass-neakasa/issues",
   "requirements": [
-    "alibabacloud_iot_api_gateway",
-    "alibabacloud_tea_util"
+    "alibabacloud_iot_api_gateway==0.0.4",
+    "alibabacloud_tea_util==0.3.15",
+    "alibabacloud_apigateway_util==0.0.2",
+    "alibabacloud_tea==0.4.3"
   ],
   "version": "0.0.0"
 }
