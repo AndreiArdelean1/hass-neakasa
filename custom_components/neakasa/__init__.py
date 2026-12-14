@@ -18,7 +18,7 @@ from .api import APIAuthError, APIConnectionError, APIInvalidCredentials
 from .const import _LOGGER, DOMAIN
 from .coordinator import NeakasaCoordinator
 
-PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.SWITCH, Platform.BUTTON]
+PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.SENSOR, Platform.SWITCH]
 
 
 @dataclass

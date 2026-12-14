@@ -159,8 +159,8 @@ async def test_records_failure_keeps_the_device_available(hass: HomeAssistant, c
     finally:
         FakeAPI.get_records = original
     assert coordinator.last_update_success
-    assert hass.states.get("sensor.box_one_cat_litter_level").state == "80"
-    assert hass.states.get("sensor.box_one_cat_mia").state == "unknown"
+    assert hass.states.get("sensor.box_one_litter_level").state == "80"
+    assert hass.states.get("sensor.box_one_mia_weight").state == "unknown"
 
 
 async def test_records_failure_logs_in_again_after_an_hour(hass: HomeAssistant, cloud, entry) -> None:
@@ -182,7 +182,7 @@ async def test_records_failure_logs_in_again_after_an_hour(hass: HomeAssistant, 
     finally:
         FakeAPI.get_records = original
     assert cloud.logins == 2
-    assert hass.states.get("sensor.box_one_cat_mia").state == "4.2"
+    assert hass.states.get("sensor.box_one_mia_weight").state == "4.2"
 
 
 @pytest.mark.parametrize("properties", [None, ["garbage"]])

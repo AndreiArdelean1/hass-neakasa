@@ -45,15 +45,15 @@ async def _refresh(hass: HomeAssistant, entry: MockConfigEntry, iot_id: str = "i
 
 
 async def test_states(hass: HomeAssistant, entry) -> None:
-    assert hass.states.get("sensor.box_one_cat_litter_level").state == "80"
-    assert hass.states.get("sensor.box_one_device_status").state == "idle"
-    assert hass.states.get("sensor.box_one_cat_litter_state").state == "sufficient"
-    assert hass.states.get("binary_sensor.box_one_garbage_can_full").state == STATE_OFF
+    assert hass.states.get("sensor.box_one_litter_level").state == "80"
+    assert hass.states.get("sensor.box_one_status").state == "idle"
+    assert hass.states.get("sensor.box_one_litter_amount").state == "sufficient"
+    assert hass.states.get("binary_sensor.box_one_waste_bin_full").state == STATE_OFF
     assert hass.states.get("switch.box_one_child_lock").state == STATE_ON
-    assert hass.states.get("switch.box_one_auto_clean").state == STATE_ON
+    assert hass.states.get("switch.box_one_automatic_cleaning").state == STATE_ON
     # timezone-aware UTC timestamp
-    assert hass.states.get("sensor.box_one_last_usage").state == "2024-12-07T13:52:00+00:00"
-    cat = hass.states.get("sensor.box_one_cat_mia")
+    assert hass.states.get("sensor.box_one_last_visit").state == "2024-12-07T13:52:00+00:00"
+    cat = hass.states.get("sensor.box_one_mia_weight")
     assert cat.state == "4.2"
     assert cat.attributes["unit_of_measurement"] == "kg"
     assert cat.attributes["state_class"] == "measurement"
@@ -75,20 +75,20 @@ async def test_unique_ids_are_unchanged(hass: HomeAssistant, entry) -> None:
 async def test_cat_without_recent_visit_is_unknown(hass: HomeAssistant, cloud, entry) -> None:
     cloud.records["record_list"] = []
     await _refresh(hass, entry)
-    assert hass.states.get("sensor.box_one_cat_mia").state == STATE_UNKNOWN
+    assert hass.states.get("sensor.box_one_mia_weight").state == STATE_UNKNOWN
 
 
 async def test_new_cat_gets_a_sensor(hass: HomeAssistant, cloud, entry) -> None:
     cloud.records["cat_list"].append({"id": "cat-b", "name": "Leo"})
     await _refresh(hass, entry)
-    assert hass.states.get("sensor.box_one_cat_leo") is not None
+    assert hass.states.get("sensor.box_one_leo_weight") is not None
 
 
 async def test_unknown_status_value(hass: HomeAssistant, cloud, entry) -> None:
     for value in (8, -1):
         cloud.properties["iot-1"]["bucketStatus"]["value"] = value
         await _refresh(hass, entry)
-        state = hass.states.get("sensor.box_one_device_status")
+        state = hass.states.get("sensor.box_one_status")
         assert state.state == STATE_UNKNOWN
         assert state.attributes["raw_value"] == value
 
@@ -96,7 +96,7 @@ async def test_unknown_status_value(hass: HomeAssistant, cloud, entry) -> None:
 async def test_property_the_device_does_not_report(hass: HomeAssistant, cloud, entry, caplog) -> None:
     """Some firmware omits properties (seen: youngCatMode); only their entities go unavailable."""
     registry = er.async_get(hass)
-    for entity_id in ("switch.box_one_kitten_mode", "sensor.box_one_wifi_rssi"):
+    for entity_id in ("switch.box_one_kitten_mode", "sensor.box_one_wi_fi_signal"):
         registry.async_update_entity(entity_id, disabled_by=None)
     await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
@@ -111,14 +111,14 @@ async def test_property_the_device_does_not_report(hass: HomeAssistant, cloud, e
     assert entry.runtime_data.coordinators["iot-1"].last_update_success
     for entity_id in (
         "switch.box_one_kitten_mode",
-        "switch.box_one_auto_clean",
-        "binary_sensor.box_one_garbage_can_full",
-        "sensor.box_one_wifi_rssi",
-        "sensor.box_one_bin_state",
+        "switch.box_one_automatic_cleaning",
+        "binary_sensor.box_one_waste_bin_full",
+        "sensor.box_one_wi_fi_signal",
+        "sensor.box_one_waste_bin",
     ):
         assert hass.states.get(entity_id).state == STATE_UNAVAILABLE, entity_id
     assert hass.states.get("switch.box_one_child_lock").state == STATE_ON
-    assert hass.states.get("sensor.box_one_cat_litter_level").state == "80"
+    assert hass.states.get("sensor.box_one_litter_level").state == "80"
     assert not [r for r in caplog.records if r.levelname in ("WARNING", "ERROR")]
     assert "doesn't report" in caplog.text
 
@@ -134,19 +134,21 @@ async def test_switch_writes_a_copy_and_keeps_state_on_failure(hass: HomeAssista
     try:
         with pytest.raises(HomeAssistantError):
             await hass.services.async_call(
-                "switch", "turn_off", {ATTR_ENTITY_ID: "switch.box_one_auto_clean"}, blocking=True
+                "switch", "turn_off", {ATTR_ENTITY_ID: "switch.box_one_automatic_cleaning"}, blocking=True
             )
     finally:
         FakeAPI.set_device_properties = original
     assert coordinator.data.cleanCfg == {"active": 1, "delay": 5}
-    assert hass.states.get("switch.box_one_auto_clean").state == STATE_ON
+    assert hass.states.get("switch.box_one_automatic_cleaning").state == STATE_ON
 
-    await hass.services.async_call("switch", "turn_off", {ATTR_ENTITY_ID: "switch.box_one_auto_clean"}, blocking=True)
+    await hass.services.async_call(
+        "switch", "turn_off", {ATTR_ENTITY_ID: "switch.box_one_automatic_cleaning"}, blocking=True
+    )
     assert cloud.set_calls[-1] == ("iot-1", {"cleanCfg": {"active": 0, "delay": 5}})
-    assert hass.states.get("switch.box_one_auto_clean").state == STATE_OFF
+    assert hass.states.get("switch.box_one_automatic_cleaning").state == STATE_OFF
 
 
 async def test_buttons(hass: HomeAssistant, cloud, entry) -> None:
-    await hass.services.async_call("button", "press", {ATTR_ENTITY_ID: "button.box_two_clean"}, blocking=True)
-    await hass.services.async_call("button", "press", {ATTR_ENTITY_ID: "button.box_one_level"}, blocking=True)
+    await hass.services.async_call("button", "press", {ATTR_ENTITY_ID: "button.box_two_start_cleaning"}, blocking=True)
+    await hass.services.async_call("button", "press", {ATTR_ENTITY_ID: "button.box_one_level_litter"}, blocking=True)
     assert cloud.services == [("iot-2", "clean"), ("iot-1", "level")]

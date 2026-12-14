@@ -143,15 +143,15 @@ async def test_one_offline_litter_box_does_not_block_the_others(hass: HomeAssist
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
         assert entry.state is ConfigEntryState.LOADED
-        assert hass.states.get("sensor.box_one_cat_litter_level").state == "80"
-        assert hass.states.get("sensor.box_two_cat_litter_level").state == STATE_UNAVAILABLE
+        assert hass.states.get("sensor.box_one_litter_level").state == "80"
+        assert hass.states.get("sensor.box_two_litter_level").state == STATE_UNAVAILABLE
     finally:
         FakeAPI.get_device_properties = original
 
     # box two comes back on a later poll
     await entry.runtime_data.coordinators["iot-2"].async_refresh()
     await hass.async_block_till_done()
-    assert hass.states.get("sensor.box_two_cat_litter_level").state == "80"
+    assert hass.states.get("sensor.box_two_litter_level").state == "80"
 
 
 async def test_migration_keeps_a_disabled_entry_disabled(hass: HomeAssistant, cloud) -> None:
