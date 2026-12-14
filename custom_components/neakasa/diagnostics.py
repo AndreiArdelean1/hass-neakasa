@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant
 
 from . import NeakasaConfigEntry
 
-_SENSITIVE_PARTS = ("mac", "ssid", "wifi_name", "token", "password", "serial")
+_SENSITIVE_PARTS = ("mac", "ssid", "wifi_name", "token", "password", "serial", "openid")
 _SENSITIVE_KEYS = {"ip", "ipaddress", "ip_address", "ip_addr", "localip", "wifi_ip", "devicesecret", "nickname"}
 
 
