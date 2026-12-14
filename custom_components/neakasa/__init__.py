@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Dict
@@ -28,14 +29,16 @@ class RuntimeData:
     cancel_update_listener: Callable
 
 
-# Global shared API instances and locks, keyed by account (lower-cased username).
-# The password is deliberately not part of the key so it is not copied around in memory.
+# Global shared API instances and locks, keyed per set of credentials. The key
+# holds a hash of the password rather than the password itself, so entries with
+# different passwords for one account never silently share a session.
 _shared_apis: Dict[str, NeakasaAPI] = {}
 _shared_locks: Dict[str, asyncio.Lock] = {}
 
 
-def _account_key(username: str) -> str:
-    return username.strip().lower()
+def _credentials_key(username: str, password: str) -> str:
+    password_hash = hashlib.sha256(password.encode()).hexdigest()
+    return f"{username.strip().lower()}:{password_hash}"
 
 
 def mask_username(username: str) -> str:
@@ -55,18 +58,26 @@ def _get_lock(key: str) -> asyncio.Lock:
 
 
 async def get_shared_api(
-    hass: HomeAssistant, username: str, password: str, force_reconnect: bool = False
+    hass: HomeAssistant,
+    username: str,
+    password: str,
+    stale: NeakasaAPI | None = None,
 ) -> NeakasaAPI:
-    """Get or create a shared API instance for the given account."""
-    key = _account_key(username)
+    """Get or create a shared API instance for the given credentials.
+
+    ``stale`` is an instance the caller saw fail. It is dropped only if it is
+    still the cached one, so when several devices fail at once the first one
+    logs in again and the others reuse that fresh session.
+    """
+    key = _credentials_key(username, password)
     masked = mask_username(username)
 
     # Use lock to prevent concurrent authentication attempts
     async with _get_lock(key):
         api = _shared_apis.get(key)
         if api is not None:
-            if force_reconnect:
-                _LOGGER.debug("Forcing reconnect of shared API instance for %s", masked)
+            if stale is not None and api is stale:
+                _LOGGER.debug("Dropping failed shared API instance for %s", masked)
                 del _shared_apis[key]
             elif api.connected and getattr(api, "_iotToken", None):
                 _LOGGER.debug("Reusing existing shared API instance for %s", masked)
@@ -83,21 +94,30 @@ async def get_shared_api(
             _LOGGER.debug("Authenticating new shared API instance for %s", masked)
             await api.connect(username, password)
         except Exception as e:
-            _LOGGER.error("Failed to authenticate shared API for %s: %s", masked, e)
+            # Only the exception type: its message can carry text from the server.
+            _LOGGER.error(
+                "Failed to authenticate shared API for %s (%s)", masked, type(e).__name__
+            )
             raise
         _shared_apis[key] = api
         _LOGGER.debug("Successfully authenticated shared API instance for %s", masked)
         return api
 
 
-def clear_shared_api(username: str) -> None:
-    """Drop the shared API instance for the given account (the lock is kept)."""
-    _shared_apis.pop(_account_key(username), None)
+async def clear_shared_api(username: str, password: str) -> None:
+    """Drop the shared API instance for the given credentials (the lock is kept)."""
+    key = _credentials_key(username, password)
+    # Take the lock so a login that is still running cannot store its instance
+    # after the cache has been cleared.
+    async with _get_lock(key):
+        _shared_apis.pop(key, None)
 
 
-async def force_reconnect_api(hass: HomeAssistant, username: str, password: str) -> NeakasaAPI:
-    """Force reconnection of the API for the given account."""
-    return await get_shared_api(hass, username, password, force_reconnect=True)
+async def force_reconnect_api(
+    hass: HomeAssistant, username: str, password: str, stale: NeakasaAPI | None
+) -> NeakasaAPI:
+    """Reconnect after ``stale`` failed, unless another caller already has."""
+    return await get_shared_api(hass, username, password, stale=stale)
 
 
 async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> bool:
@@ -157,18 +177,18 @@ async def async_unload_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> 
     if unload_ok:
         # Get coordinator info before removing the entry
         coordinator = hass.data[DOMAIN][config_entry.entry_id].coordinator
-        username = coordinator.username
+        key = _credentials_key(coordinator.username, coordinator.password)
 
         # Remove the entry from hass data
         hass.data[DOMAIN].pop(config_entry.entry_id)
 
-        # Only clear the shared API if no other device uses the same account
-        other_devices_using_account = any(
-            _account_key(runtime_data.coordinator.username) == _account_key(username)
-            for runtime_data in hass.data[DOMAIN].values()
+        # Only clear the shared API if no other device uses the same credentials
+        other_devices_using_creds = any(
+            _credentials_key(rd.coordinator.username, rd.coordinator.password) == key
+            for rd in hass.data[DOMAIN].values()
         )
-        if not other_devices_using_account:
-            clear_shared_api(username)
+        if not other_devices_using_creds:
+            await clear_shared_api(coordinator.username, coordinator.password)
 
     # Return that unloading was successful.
     return unload_ok
