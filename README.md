@@ -1,6 +1,6 @@
 # Neakasa for Home Assistant
 
-[![HACS custom repository](https://img.shields.io/badge/HACS-custom%20repository-blue.svg?style=for-the-badge)](https://hacs.xyz/docs/faq/custom_repositories/)
+[![Home Assistant Marketplace custom repository](https://img.shields.io/badge/Marketplace-custom%20repository-blue.svg?style=for-the-badge)](https://www.home-assistant.io/integrations/marketplace/)
 
 A custom integration that brings Neakasa self-cleaning litter boxes into Home Assistant through the Neakasa cloud.
 It shows the litter box's status, the litter and waste bin levels and each cat's weight, and lets you start a cleaning
@@ -59,7 +59,18 @@ missing properties once.
 
 ## Installation
 
-### With HACS
+### From the Marketplace (Home Assistant 2026.11 and newer)
+
+1. Go to **Settings → Marketplace**.
+2. Add `https://github.com/AndreiArdelean1/hass-neakasa` as a custom repository with the type **Integration**.
+   Adding a custom repository asks you to sign in with GitHub.
+3. Find **Neakasa** in the Marketplace and download it.
+4. Restart Home Assistant.
+
+Installed it through HACS before? Nothing to do: Home Assistant 2026.11 moved it into the Marketplace, which keeps
+updating it.
+
+### With HACS (Home Assistant 2026.10 and older)
 
 1. In HACS, open the menu (⋮) and choose **Custom repositories**.
 2. Add `https://github.com/AndreiArdelean1/hass-neakasa` with the type **Integration**.

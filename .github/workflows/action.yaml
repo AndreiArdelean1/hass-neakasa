@@ -1,5 +1,7 @@
-name: HACS Action
+name: Marketplace validation
 
+# The Home Assistant Marketplace (HACS before Home Assistant 2026.11) still
+# validates repositories with the HACS action, together with hassfest.
 on:
   pull_request:
 
@@ -8,7 +10,7 @@ permissions:
 
 jobs:
   hacs:
-    name: HACS Action
+    name: Marketplace validation
     runs-on: ubuntu-latest
     steps:
       - name: HACS Action
