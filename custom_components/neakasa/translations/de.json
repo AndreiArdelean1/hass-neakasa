@@ -4,7 +4,7 @@
         "step": {
             "user": {
                 "title": "Bei Neakasa anmelden",
-                "description": "Verwende die E-Mail-Adresse und das Passwort deines Kontos in der Neakasa-App. Alle Katzentoiletten des Kontos werden hinzugefügt.",
+                "description": "Verwende die E-Mail-Adresse und das Passwort eines Neakasa-Kontos. Alle Katzentoiletten des Kontos werden hinzugefügt. Nimm ein zweites Konto, für das die Katzentoilette freigegeben ist, nicht das Konto der Neakasa-App: Die Cloud erlaubt nur eine Anmeldung pro Konto, sodass sich App und Home Assistant sonst gegenseitig abmelden.",
                 "data": {
                     "username": "E-Mail",
                     "password": "Passwort"
@@ -16,17 +16,27 @@
                 "data": {
                     "password": "Passwort"
                 }
+            },
+            "reconfigure": {
+                "title": "Neakasa-Konto ändern",
+                "description": "Gib ein neues Passwort ein oder die E-Mail-Adresse und das Passwort eines anderen Neakasa-Kontos.",
+                "data": {
+                    "username": "E-Mail",
+                    "password": "Passwort"
+                }
             }
         },
         "error": {
             "invalid_auth": "E-Mail-Adresse oder Passwort ist falsch.",
             "cannot_connect": "Die Neakasa-Cloud ist gerade nicht erreichbar.",
-            "unknown": "Etwas Unerwartetes ist schiefgelaufen. Details stehen im Protokoll."
+            "unknown": "Etwas Unerwartetes ist schiefgelaufen. Details stehen im Protokoll.",
+            "no_devices": "Dieses Konto hat keine Neakasa-Katzentoilette."
         },
         "abort": {
             "already_configured": "Dieses Neakasa-Konto ist bereits eingerichtet.",
             "reauth_successful": "Das neue Passwort wurde gespeichert.",
-            "no_devices_found": "Zu diesem Konto gehört keine Neakasa-Katzentoilette."
+            "no_devices_found": "Zu diesem Konto gehört keine Neakasa-Katzentoilette.",
+            "reconfigure_successful": "Die Kontodaten wurden gespeichert."
         }
     },
     "options": {
@@ -34,10 +44,14 @@
             "init": {
                 "title": "Neakasa-Optionen",
                 "data": {
-                    "scan_interval": "Aktualisierungsintervall (Sekunden)"
+                    "scan_interval": "Aktualisierungsintervall (Sekunden)",
+                    "history_days": "Verlauf (Tage)",
+                    "live_updates": "Live-Aktualisierungen"
                 },
                 "data_description": {
-                    "scan_interval": "Wie oft der Status der Katzentoilette von der Neakasa-Cloud abgefragt wird."
+                    "scan_interval": "Wie oft die Neakasa-Cloud nach dem Status der Katzentoilette gefragt wird.",
+                    "history_days": "Wie viele Tage an Besuchen und Reinigungen geladen werden, von 1 bis 30. Die Katzensensoren und Katzengewichte nutzen diesen Verlauf.",
+                    "live_updates": "Hält eine Verbindung zur Neakasa-Cloud offen, damit Änderungen innerhalb von Sekunden statt bei der nächsten Aktualisierung erscheinen. Die regelmäßigen Aktualisierungen laufen weiter."
                 }
             }
         }
@@ -46,6 +60,9 @@
         "binary_sensor": {
             "bin_full": {
                 "name": "Abfallbehälter voll"
+            },
+            "needs_cleaning": {
+                "name": "Reinigung nötig"
             }
         },
         "button": {
@@ -54,6 +71,15 @@
             },
             "level": {
                 "name": "Streu glätten"
+            },
+            "stop_cleaning": {
+                "name": "Reinigung stoppen"
+            },
+            "stop_leveling": {
+                "name": "Einebnen stoppen"
+            },
+            "refresh": {
+                "name": "Daten jetzt aktualisieren"
             }
         },
         "sensor": {
@@ -70,8 +96,17 @@
                     }
                 }
             },
-            "cat_sensor": {
-                "name": "Gewicht von {name}"
+            "cat_last_visit": {
+                "name": "Letzter Besuch"
+            },
+            "cat_time_today": {
+                "name": "Zeit in der Toilette heute"
+            },
+            "cat_visits_today": {
+                "name": "Besuche heute"
+            },
+            "cat_weight": {
+                "name": "Gemessenes Gewicht"
             },
             "current_status": {
                 "name": "Status",
@@ -94,6 +129,9 @@
             "last_usage": {
                 "name": "Letzter Besuch"
             },
+            "litter_added": {
+                "name": "Zuletzt Streu nachgefüllt"
+            },
             "sand_percent": {
                 "name": "Streustand"
             },
@@ -108,6 +146,28 @@
                 "state_attributes": {
                     "raw_value": {
                         "name": "Gemeldeter Wert"
+                    }
+                }
+            },
+            "session_status": {
+                "name": "Cloud-Sitzung",
+                "state": {
+                    "home_assistant": "Home Assistant",
+                    "taken_over": "Übernommen",
+                    "unknown": "Unbekannt"
+                },
+                "state_attributes": {
+                    "signed_in_at": {
+                        "name": "Angemeldet um"
+                    },
+                    "last_accepted": {
+                        "name": "Zuletzt akzeptiert"
+                    },
+                    "last_refused": {
+                        "name": "Zuletzt abgelehnt"
+                    },
+                    "sign_ins": {
+                        "name": "Anmeldungen"
                     }
                 }
             },
@@ -143,6 +203,75 @@
             "unstoppable_cycle": {
                 "name": "Ununterbrechbarer Zyklus"
             }
+        },
+        "event": {
+            "activity": {
+                "name": "Aktivität",
+                "state_attributes": {
+                    "event_type": {
+                        "state": {
+                            "cat_visit": "Katzenbesuch",
+                            "cleaning_completed": "Reinigung abgeschlossen",
+                            "leveling_completed": "Einebnen abgeschlossen"
+                        }
+                    }
+                }
+            }
+        },
+        "image": {
+            "cat_photo": {
+                "name": "Foto"
+            }
+        },
+        "number": {
+            "cat_profile_weight": {
+                "name": "Profilgewicht"
+            }
+        }
+    },
+    "services": {
+        "calibrate_litter": {
+            "name": "Streustand kalibrieren",
+            "description": "Teilt der Katzentoilette mit, wie voll die Streu gerade ist, wie die Kalibrierung in der Neakasa-App.",
+            "fields": {
+                "device_id": {
+                    "name": "Katzentoilette",
+                    "description": "Die zu kalibrierende Katzentoilette."
+                },
+                "percent": {
+                    "name": "Streustand",
+                    "description": "Wie voll die Streu gerade ist, von 1 bis 100 %."
+                }
+            }
+        },
+        "set_cat_weight": {
+            "name": "Katzengewicht festlegen",
+            "description": "Speichert ein Gewicht im Profil einer Katze in der Neakasa-Cloud. Die Toilette vergleicht jeden Besuch mit den Profilgewichten, um die Katzen zu unterscheiden.",
+            "fields": {
+                "device_id": {
+                    "name": "Katze",
+                    "description": "Das Katzengerät."
+                },
+                "weight": {
+                    "name": "Gewicht",
+                    "description": "Das Gewicht der Katze."
+                },
+                "unit": {
+                    "name": "Einheit",
+                    "description": "kg oder lb. Leer lassen, um die Einheit des Katzenprofils zu verwenden."
+                }
+            }
+        }
+    },
+    "exceptions": {
+        "unknown_device": {
+            "message": "{device_id} ist keine eingerichtete Neakasa-Katzentoilette oder -Katze."
+        },
+        "not_a_litter_box": {
+            "message": "Wähle eine Katzentoilette, keine Katze."
+        },
+        "not_a_cat": {
+            "message": "Wähle eine Katze, die noch im Konto ist."
         }
     }
 }

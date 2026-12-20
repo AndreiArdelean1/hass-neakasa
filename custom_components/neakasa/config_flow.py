@@ -14,10 +14,16 @@ from .account import NeakasaAccount, account_unique_id
 from .api import APIAuthError, APIConnectionError, APIInvalidCredentials
 from .const import (
     _LOGGER,
+    CONF_HISTORY_DAYS,
+    CONF_LIVE_UPDATES,
     CONF_SCAN_INTERVAL,
+    DEFAULT_HISTORY_DAYS,
+    DEFAULT_LIVE_UPDATES,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
+    MAX_HISTORY_DAYS,
     MAX_SCAN_INTERVAL,
+    MIN_HISTORY_DAYS,
     MIN_SCAN_INTERVAL,
 )
 
@@ -87,6 +93,37 @@ class NeakasaConfigFlow(ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
+    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Change the password, or move the entry to another account."""
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            username = user_input[CONF_USERNAME].strip()
+            password = user_input[CONF_PASSWORD]
+            unique_id = account_unique_id(username)
+            if unique_id != entry.unique_id and any(
+                other.unique_id == unique_id for other in self._async_current_entries(include_ignore=False)
+            ):
+                return self.async_abort(reason="already_configured")
+            errors, device_count = await _validate(self.hass, username, password)
+            if not errors and device_count == 0:
+                errors = {"base": "no_devices"}
+            if not errors:
+                return self.async_update_reload_and_abort(
+                    entry,
+                    unique_id=unique_id,
+                    title=username,
+                    data_updates={CONF_USERNAME: username, CONF_PASSWORD: password},
+                )
+
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=self.add_suggested_values_to_schema(
+                USER_SCHEMA, {CONF_USERNAME: (user_input or entry.data)[CONF_USERNAME]}
+            ),
+            errors=errors,
+        )
+
     @staticmethod
     @callback
     def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
@@ -94,7 +131,7 @@ class NeakasaConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class NeakasaOptionsFlow(OptionsFlow):
-    """Options: the polling interval."""
+    """Options: polling interval, history length and live updates."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
@@ -106,6 +143,14 @@ class NeakasaOptionsFlow(OptionsFlow):
                     CONF_SCAN_INTERVAL,
                     default=self.config_entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
                 ): vol.All(vol.Coerce(int), vol.Range(min=MIN_SCAN_INTERVAL, max=MAX_SCAN_INTERVAL)),
+                vol.Required(
+                    CONF_HISTORY_DAYS,
+                    default=self.config_entry.options.get(CONF_HISTORY_DAYS, DEFAULT_HISTORY_DAYS),
+                ): vol.All(vol.Coerce(int), vol.Range(min=MIN_HISTORY_DAYS, max=MAX_HISTORY_DAYS)),
+                vol.Required(
+                    CONF_LIVE_UPDATES,
+                    default=self.config_entry.options.get(CONF_LIVE_UPDATES, DEFAULT_LIVE_UPDATES),
+                ): bool,
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema)

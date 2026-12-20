@@ -1,27 +1,99 @@
 {
   "entity": {
     "binary_sensor": {
-      "bin_full": { "default": "mdi:delete-empty" }
+      "bin_full": {
+        "default": "mdi:delete-empty"
+      },
+      "needs_cleaning": {
+        "default": "mdi:broom"
+      }
     },
     "button": {
-      "clean": { "default": "mdi:broom" },
-      "level": { "default": "mdi:spirit-level" }
+      "clean": {
+        "default": "mdi:broom"
+      },
+      "level": {
+        "default": "mdi:spirit-level"
+      },
+      "stop_cleaning": {
+        "default": "mdi:stop"
+      },
+      "stop_leveling": {
+        "default": "mdi:stop"
+      },
+      "refresh": {
+        "default": "mdi:refresh"
+      }
     },
     "sensor": {
-      "cat_sensor": { "default": "mdi:cat" },
-      "current_status": { "default": "mdi:state-machine" },
-      "bin_state": { "default": "mdi:delete" },
-      "wifi_rssi": { "default": "mdi:wifi" }
+      "current_status": {
+        "default": "mdi:state-machine"
+      },
+      "bin_state": {
+        "default": "mdi:delete"
+      },
+      "wifi_rssi": {
+        "default": "mdi:wifi"
+      },
+      "cat_weight": {
+        "default": "mdi:cat"
+      },
+      "cat_visits_today": {
+        "default": "mdi:counter"
+      },
+      "cat_time_today": {
+        "default": "mdi:timer-outline"
+      },
+      "litter_added": {
+        "default": "mdi:tray-plus"
+      },
+      "session_status": {
+        "default": "mdi:account-key"
+      }
     },
     "switch": {
-      "auto_clean": { "default": "mdi:vacuum" },
-      "young_cat_mode": { "default": "mdi:cat" },
-      "child_lock": { "default": "mdi:lock-alert" },
-      "auto_bury": { "default": "mdi:window-closed" },
-      "auto_level": { "default": "mdi:spirit-level" },
-      "silent_mode": { "default": "mdi:volume-off" },
-      "auto_recovery": { "default": "mdi:alert-outline" },
-      "unstoppable_cycle": { "default": "mdi:cached" }
+      "auto_clean": {
+        "default": "mdi:vacuum"
+      },
+      "young_cat_mode": {
+        "default": "mdi:cat"
+      },
+      "child_lock": {
+        "default": "mdi:lock-alert"
+      },
+      "auto_bury": {
+        "default": "mdi:window-closed"
+      },
+      "auto_level": {
+        "default": "mdi:spirit-level"
+      },
+      "silent_mode": {
+        "default": "mdi:volume-off"
+      },
+      "auto_recovery": {
+        "default": "mdi:alert-outline"
+      },
+      "unstoppable_cycle": {
+        "default": "mdi:cached"
+      }
+    },
+    "event": {
+      "activity": {
+        "default": "mdi:cat"
+      }
+    },
+    "number": {
+      "cat_profile_weight": {
+        "default": "mdi:scale-bathroom"
+      }
+    }
+  },
+  "services": {
+    "calibrate_litter": {
+      "service": "mdi:tune-variant"
+    },
+    "set_cat_weight": {
+      "service": "mdi:scale-bathroom"
     }
   }
 }

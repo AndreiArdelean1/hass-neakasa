@@ -53,7 +53,7 @@ async def test_states(hass: HomeAssistant, entry) -> None:
     assert hass.states.get("switch.box_one_automatic_cleaning").state == STATE_ON
     # timezone-aware UTC timestamp
     assert hass.states.get("sensor.box_one_last_visit").state == "2024-12-07T13:52:00+00:00"
-    cat = hass.states.get("sensor.box_one_mia_weight")
+    cat = hass.states.get("sensor.mia_measured_weight")
     assert cat.state == "4.2"
     assert cat.attributes["unit_of_measurement"] == "kg"
     assert cat.attributes["state_class"] == "measurement"
@@ -65,7 +65,7 @@ async def test_unique_ids_are_unchanged(hass: HomeAssistant, entry) -> None:
     for expected in (
         "iot-1-sand_percent",
         "iot-1-current_status",
-        "iot-1-cat-cat-a",
+        "iot-1-cat-7",
         "iot-1-clean",
         "iot-2-auto_clean",
     ):
@@ -75,13 +75,14 @@ async def test_unique_ids_are_unchanged(hass: HomeAssistant, entry) -> None:
 async def test_cat_without_recent_visit_is_unknown(hass: HomeAssistant, cloud, entry) -> None:
     cloud.records["record_list"] = []
     await _refresh(hass, entry)
-    assert hass.states.get("sensor.box_one_mia_weight").state == STATE_UNKNOWN
+    assert hass.states.get("sensor.mia_measured_weight").state == STATE_UNKNOWN
 
 
-async def test_new_cat_gets_a_sensor(hass: HomeAssistant, cloud, entry) -> None:
-    cloud.records["cat_list"].append({"id": "cat-b", "name": "Leo"})
+async def test_new_cat_gets_a_device(hass: HomeAssistant, cloud, entry) -> None:
+    cloud.cats.append({"id": 8, "name": "Leo", "weight": 5.0, "unit": "kg", "avatar": ""})
     await _refresh(hass, entry)
-    assert hass.states.get("sensor.box_one_leo_weight") is not None
+    assert hass.states.get("sensor.leo_measured_weight") is not None
+    assert hass.states.get("number.leo_profile_weight").state == "5.0"
 
 
 async def test_unknown_status_value(hass: HomeAssistant, cloud, entry) -> None:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 from urllib.parse import parse_qsl
 
@@ -10,7 +12,15 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker, AiohttpClientMockResponse
 
-from custom_components.neakasa.api import APIConnectionError, APIInvalidCredentials, APISessionExpired, NeakasaAPI
+from custom_components.neakasa.api import (
+    APIAccountSessionExpired,
+    APIConnectionError,
+    APIInvalidCredentials,
+    APISessionExpired,
+    NeakasaAPI,
+    bind_status,
+    is_expired_session,
+)
 from custom_components.neakasa.crypto import APP_CIPHER
 
 WEB = "https://web.example"
@@ -135,3 +145,137 @@ async def test_rejected_login(hass: HomeAssistant, aioclient_mock: AiohttpClient
     api = NeakasaAPI(async_get_clientsession(hass))
     with pytest.raises(APIInvalidCredentials, match="code 1001"):
         await api.connect("me@example.com", "wrong")
+
+
+@pytest.mark.parametrize(
+    ("message", "expired"),
+    [
+        ("identityId is blank", True),
+        ("request auth error", True),
+        ("TokenInvalid", True),
+        ("token is abnormal", True),
+        ("iotToken is invalid", True),
+        ("device offline", False),
+        ("server busy", False),
+    ],
+)
+def test_expired_session_messages(message: str, expired: bool) -> None:
+    assert is_expired_session(message) is expired
+
+
+def test_bind_status() -> None:
+    assert bind_status({"owned": 1}) == 1
+    assert bind_status({"owned": 0}) == 2
+    assert bind_status({}) == 2
+
+
+async def test_gateway_auth_error_is_an_expired_session(hass: HomeAssistant, cloud_mock: AiohttpClientMocker) -> None:
+    cloud_mock.post(f"https://{GATEWAY}/thing/properties/get", json={"code": 2401, "message": "request auth error"})
+    api = NeakasaAPI(async_get_clientsession(hass))
+    await api.connect("me@example.com", "secret")
+    with pytest.raises(APISessionExpired):
+        await api.get_device_properties("iot-1")
+
+
+async def test_records_use_the_role_and_history_length(hass: HomeAssistant, cloud_mock: AiohttpClientMocker) -> None:
+    cloud_mock.get(f"{WEB}/catbox/record", json={"code": 0, "data": {"record_list": [], "cat_list": []}})
+    api = NeakasaAPI(async_get_clientsession(hass))
+    await api.connect("me@example.com", "secret")
+    assert await api.get_records("box-1", 1, 14) == {"record_list": [], "cat_list": []}
+    url = _calls(cloud_mock, "/catbox/record")[0][1]
+    query = dict(url.query)
+    assert query["bind_status"] == "1"
+    assert query["user_id"] == "user-1"
+    assert int(query["end_time"]) - int(query["start_time"]) == 14 * 86400
+
+
+async def test_refused_account_token(hass: HomeAssistant, cloud_mock: AiohttpClientMocker) -> None:
+    cloud_mock.get(f"{WEB}/catbox/cat/list", json={"code": 401, "message": "TokenInvalid: token is abnormal"})
+    api = NeakasaAPI(async_get_clientsession(hass))
+    await api.connect("me@example.com", "secret")
+    with pytest.raises(APIAccountSessionExpired):
+        await api.get_cats("box-1", 2)
+
+
+async def test_cats_and_cat_weight(hass: HomeAssistant, cloud_mock: AiohttpClientMocker) -> None:
+    cloud_mock.get(f"{WEB}/catbox/cat/list", json={"code": 0, "data": [{"id": 7, "name": "Mia"}]})
+    cloud_mock.post(f"{WEB}/catbox/cat/update", json={"code": 0, "data": None})
+    api = NeakasaAPI(async_get_clientsession(hass))
+    await api.connect("me@example.com", "secret")
+    assert await api.get_cats("box-1", 2) == [{"id": 7, "name": "Mia"}]
+    await api.set_cat_weight("box-1", 2, 7, 4.5, "kg", 7200)
+    _, _, body, headers = _calls(cloud_mock, "/catbox/cat/update")[0]
+    assert body == {
+        "user_id": "user-1",
+        "device_name": "box-1",
+        "bind_status": 2,
+        "id": 7,
+        "weight": 4.5,
+        "unit": "kg",
+        "scene": "catDetail",
+        "zone": 7200,
+    }
+    assert headers["Token"] and headers["Uid"]
+
+
+async def test_service_calls(hass: HomeAssistant, cloud_mock: AiohttpClientMocker) -> None:
+    cloud_mock.post(f"https://{GATEWAY}/thing/service/invoke", json={"code": 200, "data": {}})
+    api = NeakasaAPI(async_get_clientsession(hass))
+    await api.connect("me@example.com", "secret")
+    await api.stop_cleaning("iot-1")
+    await api.stop_leveling("iot-1")
+    await api.calibrate_litter("iot-1", 60)
+    params = [json.loads(c[2])["params"] for c in _calls(cloud_mock, "/thing/service/invoke")]
+    assert params == [
+        {"args": {"bStartClean": 0}, "identifier": "cleanNow", "iotId": "iot-1"},
+        {"args": {"bStartLeveling": 0}, "identifier": "sandLeveling", "iotId": "iot-1"},
+        {"args": {"percent": 60}, "identifier": "sandAdj", "iotId": "iot-1"},
+    ]
+
+
+async def test_saved_session_and_renewal(hass: HomeAssistant, cloud_mock: AiohttpClientMocker) -> None:
+    api = NeakasaAPI(async_get_clientsession(hass))
+    await api.connect("me@example.com", "secret")
+    saved = api.export_session()
+    assert saved["iot_token"] == "iot-token"
+    logins = len(_calls(cloud_mock, "/login/user"))
+
+    restored = NeakasaAPI(async_get_clientsession(hass))
+    assert restored.restore_session(json.loads(json.dumps(saved)))
+    assert restored.connected
+    assert restored.iot_token == "iot-token"
+    assert restored._account.user_id == "user-1"
+
+    await restored.renew_iot_session()
+    assert restored.connected
+    # renewed from the saved authorization code: no new sign-in
+    assert len(_calls(cloud_mock, "/login/user")) == logins
+    assert (
+        json.loads(
+            dict(parse_qsl(_calls(cloud_mock, "/api/prd/loginbyoauth.json")[-1][2].decode()))["loginByOauthRequest"]
+        )["authCode"]
+        == "ali-auth"
+    )
+
+    assert not NeakasaAPI(async_get_clientsession(hass)).restore_session({"login_token": "x"})
+    assert not NeakasaAPI(async_get_clientsession(hass)).restore_session({**saved, "iot_token": None})
+
+
+async def test_push_identity(hass: HomeAssistant, cloud_mock: AiohttpClientMocker) -> None:
+    cloud_mock.post(
+        f"https://{GATEWAY}/app/aepauth/handle",
+        json={"code": 200, "data": {"productKey": "pk", "deviceName": "dn", "deviceSecret": "secret"}},
+    )
+    api = NeakasaAPI(async_get_clientsession(hass))
+    await api.connect("me@example.com", "secret")
+    assert await api.get_push_identity() == {"productKey": "pk", "deviceName": "dn", "deviceSecret": "secret"}
+    body = json.loads(_calls(cloud_mock, "/app/aepauth/handle")[0][2])
+    auth = body["params"]["authInfo"]
+    assert body["request"]["apiVer"] == "1.0.0"
+    assert "iotToken" not in body["request"]
+    expected = hmac.new(
+        b"698ee0ef531c3df2ddded87563643860",
+        f"appKey32715650clientId{auth['clientId']}deviceSn{auth['deviceSn']}timestamp{auth['timestamp']}".encode(),
+        hashlib.sha1,
+    ).hexdigest()
+    assert auth["sign"] == expected

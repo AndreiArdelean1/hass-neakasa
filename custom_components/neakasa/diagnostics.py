@@ -42,8 +42,11 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Neakasa
                 "category": coordinator.device.get("categoryKey"),
                 "last_update_success": coordinator.last_update_success,
                 "properties": _redact(coordinator.last_properties),
-                "cats": len(data.cat_list) if data else None,
-                "records_last_7_days": len(data.record_list) if data else None,
+                "owned": coordinator.bind_status == 1,
+                "cats": len(data.cats) if data else None,
+                "cat_profiles_read": data.cat_profiles is not None if data else None,
+                "history_days": coordinator.history_days,
+                "records": len(data.record_list) if data else None,
             }
         )
     return {
@@ -53,4 +56,9 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Neakasa
             "options": dict(entry.options),
         },
         "devices": devices,
+        "session": {
+            "state": entry.runtime_data.account.session_state,
+            "sign_ins": entry.runtime_data.account.sign_ins,
+        },
+        "live_updates_connected": entry.runtime_data.push.connected if entry.runtime_data.push else None,
     }
