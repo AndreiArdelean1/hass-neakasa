@@ -13,7 +13,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import NeakasaConfigEntry
 from .coordinator import NeakasaCoordinator
-from .entity import NeakasaEntity
+from .entity import NeakasaEntity, async_add_box_entities
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -57,10 +57,11 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up the switches of every litter box of the account."""
-    async_add_entities(
-        NeakasaSwitch(coordinator, description)
-        for coordinator in entry.runtime_data.coordinators.values()
-        for description in SWITCHES
+    async_add_box_entities(
+        hass,
+        entry,
+        async_add_entities,
+        lambda coordinator: [NeakasaSwitch(coordinator, description) for description in SWITCHES],
     )
 
 

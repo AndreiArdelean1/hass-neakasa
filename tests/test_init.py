@@ -53,7 +53,9 @@ async def test_setup_creates_a_device_per_litter_box(hass: HomeAssistant, cloud)
     # both devices share one login
     assert cloud.logins == 1
     devices = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
-    assert {next(iter(d.identifiers))[1] for d in devices} == {"iot-1", "iot-2"}
+    identifiers = {next(iter(d.identifiers))[1] for d in devices}
+    # the boxes, a device per cat of each box, and the account
+    assert identifiers == {"iot-1", "iot-2", "iot-1-cat-7", "iot-2-cat-7", f"account-{entry.entry_id}"}
 
 
 async def test_wrong_password_starts_reauth(hass: HomeAssistant, cloud) -> None:

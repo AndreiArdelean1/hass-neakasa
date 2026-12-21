@@ -1,11 +1,15 @@
 {
   "domain": "neakasa",
   "name": "Neakasa",
-  "codeowners": ["@AndreiArdelean1"],
+  "codeowners": [
+    "@AndreiArdelean1"
+  ],
   "config_flow": true,
   "documentation": "https://github.com/AndreiArdelean1/hass-neakasa",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/AndreiArdelean1/hass-neakasa/issues",
-  "requirements": [],
+  "requirements": [
+    "aiomqtt==2.5.1"
+  ],
   "version": "0.0.0"
 }

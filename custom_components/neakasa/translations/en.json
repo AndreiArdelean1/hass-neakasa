@@ -4,7 +4,7 @@
         "step": {
             "user": {
                 "title": "Sign in to Neakasa",
-                "description": "Use the email and password of your Neakasa app account. Every litter box on the account is added.",
+                "description": "Use the email and password of a Neakasa account. Every litter box on the account is added. Use a second account that the litter box is shared with, not the one you use in the Neakasa app: the cloud allows one sign-in per account, so the app and Home Assistant would keep signing each other out.",
                 "data": {
                     "username": "Email",
                     "password": "Password"
@@ -16,17 +16,27 @@
                 "data": {
                     "password": "Password"
                 }
+            },
+            "reconfigure": {
+                "title": "Change the Neakasa account",
+                "description": "Enter a new password, or the email and password of another Neakasa account.",
+                "data": {
+                    "username": "Email",
+                    "password": "Password"
+                }
             }
         },
         "error": {
             "invalid_auth": "The email or password is wrong.",
             "cannot_connect": "The Neakasa cloud can't be reached right now.",
-            "unknown": "Something unexpected went wrong. The log has the details."
+            "unknown": "Something unexpected went wrong. The log has the details.",
+            "no_devices": "This account has no Neakasa litter box."
         },
         "abort": {
             "already_configured": "This Neakasa account is already set up.",
             "reauth_successful": "The new password is saved.",
-            "no_devices_found": "This account has no Neakasa litter box."
+            "no_devices_found": "This account has no Neakasa litter box.",
+            "reconfigure_successful": "The account details are saved."
         }
     },
     "options": {
@@ -34,10 +44,14 @@
             "init": {
                 "title": "Neakasa options",
                 "data": {
-                    "scan_interval": "Update interval (seconds)"
+                    "scan_interval": "Update interval (seconds)",
+                    "history_days": "History (days)",
+                    "live_updates": "Live updates"
                 },
                 "data_description": {
-                    "scan_interval": "How often to ask the Neakasa cloud for the litter box status."
+                    "scan_interval": "How often to ask the Neakasa cloud for the litter box status.",
+                    "history_days": "How many days of visits and cleanings to load, from 1 to 30. The cat sensors and the cat weights use this history.",
+                    "live_updates": "Keep a connection to the Neakasa cloud open, so changes show up within seconds instead of at the next update. The regular updates continue alongside."
                 }
             }
         }
@@ -46,6 +60,9 @@
         "binary_sensor": {
             "bin_full": {
                 "name": "Waste bin full"
+            },
+            "needs_cleaning": {
+                "name": "Needs cleaning"
             }
         },
         "button": {
@@ -54,6 +71,15 @@
             },
             "level": {
                 "name": "Level litter"
+            },
+            "stop_cleaning": {
+                "name": "Stop cleaning"
+            },
+            "stop_leveling": {
+                "name": "Stop leveling"
+            },
+            "refresh": {
+                "name": "Refresh data now"
             }
         },
         "sensor": {
@@ -70,8 +96,17 @@
                     }
                 }
             },
-            "cat_sensor": {
-                "name": "{name} weight"
+            "cat_last_visit": {
+                "name": "Last visit"
+            },
+            "cat_time_today": {
+                "name": "Time in box today"
+            },
+            "cat_visits_today": {
+                "name": "Visits today"
+            },
+            "cat_weight": {
+                "name": "Measured weight"
             },
             "current_status": {
                 "name": "Status",
@@ -94,6 +129,9 @@
             "last_usage": {
                 "name": "Last visit"
             },
+            "litter_added": {
+                "name": "Last litter added"
+            },
             "sand_percent": {
                 "name": "Litter level"
             },
@@ -108,6 +146,28 @@
                 "state_attributes": {
                     "raw_value": {
                         "name": "Reported value"
+                    }
+                }
+            },
+            "session_status": {
+                "name": "Cloud session",
+                "state": {
+                    "home_assistant": "Home Assistant",
+                    "taken_over": "Taken over",
+                    "unknown": "Unknown"
+                },
+                "state_attributes": {
+                    "signed_in_at": {
+                        "name": "Signed in at"
+                    },
+                    "last_accepted": {
+                        "name": "Last accepted"
+                    },
+                    "last_refused": {
+                        "name": "Last refused"
+                    },
+                    "sign_ins": {
+                        "name": "Sign-ins"
                     }
                 }
             },
@@ -143,6 +203,75 @@
             "unstoppable_cycle": {
                 "name": "Unstoppable cycle"
             }
+        },
+        "event": {
+            "activity": {
+                "name": "Activity",
+                "state_attributes": {
+                    "event_type": {
+                        "state": {
+                            "cat_visit": "Cat visit",
+                            "cleaning_completed": "Cleaning completed",
+                            "leveling_completed": "Leveling completed"
+                        }
+                    }
+                }
+            }
+        },
+        "image": {
+            "cat_photo": {
+                "name": "Photo"
+            }
+        },
+        "number": {
+            "cat_profile_weight": {
+                "name": "Profile weight"
+            }
+        }
+    },
+    "services": {
+        "calibrate_litter": {
+            "name": "Calibrate litter level",
+            "description": "Tells the litter box how full the litter is now, as the calibration in the Neakasa app does.",
+            "fields": {
+                "device_id": {
+                    "name": "Litter box",
+                    "description": "The litter box to calibrate."
+                },
+                "percent": {
+                    "name": "Litter level",
+                    "description": "How full the litter is now, from 1 to 100 %."
+                }
+            }
+        },
+        "set_cat_weight": {
+            "name": "Set cat weight",
+            "description": "Saves a weight to a cat's profile in the Neakasa cloud. The box compares each visit with the profile weights to tell the cats apart.",
+            "fields": {
+                "device_id": {
+                    "name": "Cat",
+                    "description": "The cat device."
+                },
+                "weight": {
+                    "name": "Weight",
+                    "description": "The cat's weight."
+                },
+                "unit": {
+                    "name": "Unit",
+                    "description": "kg or lb. Leave it out to use the unit of the cat's profile."
+                }
+            }
+        }
+    },
+    "exceptions": {
+        "unknown_device": {
+            "message": "{device_id} is not a Neakasa litter box or cat that is set up."
+        },
+        "not_a_litter_box": {
+            "message": "Choose a litter box, not a cat."
+        },
+        "not_a_cat": {
+            "message": "Choose a cat that is still on the account."
         }
     }
 }

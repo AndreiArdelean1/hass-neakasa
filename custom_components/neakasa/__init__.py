@@ -4,21 +4,46 @@ from __future__ import annotations
 
 import asyncio
 import inspect
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME, Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.typing import ConfigType
 
 from .account import NeakasaAccount, account_unique_id
 from .api import APIAuthError, APIConnectionError, APIInvalidCredentials
-from .const import _LOGGER, DOMAIN
+from .const import (
+    _LOGGER,
+    CONF_LIVE_UPDATES,
+    DEFAULT_LIVE_UPDATES,
+    DISCOVERY_INTERVAL,
+    DOMAIN,
+    SIGNAL_NEW_LITTER_BOX,
+)
 from .coordinator import NeakasaCoordinator
+from .push import NeakasaPush
+from .services import async_setup_services
+from .storage import NeakasaStore
 
-PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.SENSOR, Platform.SWITCH]
+PLATFORMS: list[Platform] = [
+    Platform.BINARY_SENSOR,
+    Platform.BUTTON,
+    Platform.EVENT,
+    Platform.IMAGE,
+    Platform.NUMBER,
+    Platform.SENSOR,
+    Platform.SWITCH,
+]
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 @dataclass
@@ -27,14 +52,26 @@ class NeakasaRuntimeData:
 
     account: NeakasaAccount
     coordinators: dict[str, NeakasaCoordinator]
+    store: NeakasaStore | None = None
+    push: NeakasaPush | None = None
+    # iotIds the account listed at the last look; others can be deleted.
+    listed: set[str] = field(default_factory=set)
 
 
 type NeakasaConfigEntry = ConfigEntry[NeakasaRuntimeData]
 
 
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the integration's actions."""
+    async_setup_services(hass)
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: NeakasaConfigEntry) -> bool:
     """Set up all litter boxes of a Neakasa account."""
-    account = NeakasaAccount(hass, entry.data[CONF_USERNAME], entry.data[CONF_PASSWORD])
+    store = NeakasaStore(hass, entry.entry_id)
+    await store.async_load()
+    account = NeakasaAccount(hass, entry.data[CONF_USERNAME], entry.data[CONF_PASSWORD], store)
     try:
         devices = await account.async_get_litter_boxes()
     except APIInvalidCredentials as err:
@@ -42,7 +79,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: NeakasaConfigEntry) -> b
     except (APIAuthError, APIConnectionError) as err:
         raise ConfigEntryNotReady(f"Could not reach the Neakasa cloud: {type(err).__name__}") from err
 
-    coordinators = {device["iotId"]: NeakasaCoordinator(hass, entry, account, device) for device in devices}
+    coordinators = {device["iotId"]: NeakasaCoordinator(hass, entry, account, device, store) for device in devices}
     # Refresh each litter box on its own: one that is offline must not keep
     # the others from loading. Its entities start unavailable and recover on
     # a later poll. Setup only fails if none could be refreshed.
@@ -58,30 +95,82 @@ async def async_setup_entry(hass: HomeAssistant, entry: NeakasaConfigEntry) -> b
     if results and all(isinstance(result, ConfigEntryNotReady) for result in results):
         raise results[0]
 
-    entry.runtime_data = NeakasaRuntimeData(account, coordinators)
+    runtime = NeakasaRuntimeData(account, coordinators, store, listed=set(coordinators))
+    entry.runtime_data = runtime
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    async def discover(_now: datetime | None = None) -> None:
+        await async_discover_litter_boxes(hass, entry)
+
+    entry.async_on_unload(async_track_time_interval(hass, discover, DISCOVERY_INTERVAL))
+
+    if entry.options.get(CONF_LIVE_UPDATES, DEFAULT_LIVE_UPDATES):
+        runtime.push = NeakasaPush(hass, entry, account, lambda: list(runtime.coordinators.values()))
+        runtime.push.async_start()
+        entry.async_on_unload(runtime.push.async_stop)
     return True
 
 
+async def async_discover_litter_boxes(hass: HomeAssistant, entry: NeakasaConfigEntry) -> None:
+    """Add the litter boxes added to the account since the last look."""
+    runtime = entry.runtime_data
+    try:
+        devices = await runtime.account.async_get_litter_boxes()
+    except (APIAuthError, APIConnectionError) as err:
+        _LOGGER.debug("Could not look for new litter boxes: %s", type(err).__name__)
+        return
+    runtime.listed = {device["iotId"] for device in devices}
+    for device in devices:
+        if device["iotId"] in runtime.coordinators:
+            continue
+        coordinator = NeakasaCoordinator(hass, entry, runtime.account, device, runtime.store)
+        await coordinator.async_refresh()
+        if not coordinator.last_update_success:
+            # Tried again at the next look.
+            continue
+        if device["iotId"] in runtime.coordinators or entry.runtime_data is not runtime:
+            continue
+        runtime.coordinators[device["iotId"]] = coordinator
+        _LOGGER.info("Found a new litter box, %s", coordinator.device_name)
+        async_dispatcher_send(hass, SIGNAL_NEW_LITTER_BOX.format(entry.entry_id), coordinator)
+
+
 async def _async_update_listener(hass: HomeAssistant, entry: NeakasaConfigEntry) -> None:
-    """Reload when the options (polling interval) change."""
+    """Reload when the options change."""
     await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: NeakasaConfigEntry) -> bool:
     """Unload a config entry."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unloaded and entry.runtime_data.store is not None:
+        await entry.runtime_data.store.async_flush()
+    return unloaded
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Delete the saved session and activity of a removed entry."""
+    await NeakasaStore(hass, entry.entry_id).async_remove()
 
 
 async def async_remove_config_entry_device(
     hass: HomeAssistant, entry: NeakasaConfigEntry, device_entry: dr.DeviceEntry
 ) -> bool:
-    """Allow removing a device that is no longer on the account."""
-    return not any(
-        identifier[0] == DOMAIN and identifier[1] in entry.runtime_data.coordinators
-        for identifier in device_entry.identifiers
-    )
+    """Allow removing a litter box or cat that is no longer on the account."""
+    runtime = entry.runtime_data
+    for domain, identifier in device_entry.identifiers:
+        if domain != DOMAIN:
+            continue
+        if identifier.startswith("account-"):
+            return False
+        if identifier in runtime.listed:
+            return False
+        box, _, cat_id = identifier.partition("-cat-")
+        coordinator = runtime.coordinators.get(box)
+        if cat_id and coordinator is not None and coordinator.data is not None and coordinator.data.cat(cat_id):
+            return False
+    return True
 
 
 # ----------------------------------------------------------------------

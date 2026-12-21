@@ -4,7 +4,7 @@
         "step": {
             "user": {
                 "title": "Zaloguj się do Neakasa",
-                "description": "Użyj adresu e-mail i hasła konta z aplikacji Neakasa. Zostaną dodane wszystkie kuwety z tego konta.",
+                "description": "Użyj adresu e-mail i hasła konta Neakasa. Dodane zostaną wszystkie kuwety z konta. Użyj drugiego konta, któremu udostępniono kuwetę, a nie konta z aplikacji Neakasa: chmura pozwala na jedno logowanie na konto, więc aplikacja i Home Assistant wylogowywałyby się nawzajem.",
                 "data": {
                     "username": "E-mail",
                     "password": "Hasło"
@@ -16,17 +16,27 @@
                 "data": {
                     "password": "Hasło"
                 }
+            },
+            "reconfigure": {
+                "title": "Zmień konto Neakasa",
+                "description": "Wpisz nowe hasło albo adres e-mail i hasło innego konta Neakasa.",
+                "data": {
+                    "username": "E-mail",
+                    "password": "Hasło"
+                }
             }
         },
         "error": {
             "invalid_auth": "Nieprawidłowy adres e-mail lub hasło.",
             "cannot_connect": "Nie można teraz połączyć się z chmurą Neakasa.",
-            "unknown": "Wystąpił nieoczekiwany błąd. Szczegóły znajdziesz w dzienniku."
+            "unknown": "Wystąpił nieoczekiwany błąd. Szczegóły znajdziesz w dzienniku.",
+            "no_devices": "To konto nie ma kuwety Neakasa."
         },
         "abort": {
             "already_configured": "To konto Neakasa jest już skonfigurowane.",
             "reauth_successful": "Nowe hasło zostało zapisane.",
-            "no_devices_found": "Na tym koncie nie ma kuwety Neakasa."
+            "no_devices_found": "Na tym koncie nie ma kuwety Neakasa.",
+            "reconfigure_successful": "Dane konta zostały zapisane."
         }
     },
     "options": {
@@ -34,10 +44,14 @@
             "init": {
                 "title": "Opcje Neakasa",
                 "data": {
-                    "scan_interval": "Interwał aktualizacji (sekundy)"
+                    "scan_interval": "Interwał aktualizacji (sekundy)",
+                    "history_days": "Historia (dni)",
+                    "live_updates": "Aktualizacje na żywo"
                 },
                 "data_description": {
-                    "scan_interval": "Jak często pobierać stan kuwety z chmury Neakasa."
+                    "scan_interval": "Jak często pytać chmurę Neakasa o stan kuwety.",
+                    "history_days": "Ile dni wizyt i czyszczeń wczytywać, od 1 do 30. Z tej historii korzystają czujniki kotów i wagi kotów.",
+                    "live_updates": "Utrzymuje otwarte połączenie z chmurą Neakasa, dzięki czemu zmiany pojawiają się w ciągu kilku sekund zamiast przy następnej aktualizacji. Regularne aktualizacje działają nadal."
                 }
             }
         }
@@ -46,6 +60,9 @@
         "binary_sensor": {
             "bin_full": {
                 "name": "Pojemnik na odpady pełny"
+            },
+            "needs_cleaning": {
+                "name": "Wymaga czyszczenia"
             }
         },
         "button": {
@@ -54,6 +71,15 @@
             },
             "level": {
                 "name": "Wyrównaj żwirek"
+            },
+            "stop_cleaning": {
+                "name": "Zatrzymaj czyszczenie"
+            },
+            "stop_leveling": {
+                "name": "Zatrzymaj wyrównywanie"
+            },
+            "refresh": {
+                "name": "Odśwież dane teraz"
             }
         },
         "sensor": {
@@ -70,8 +96,17 @@
                     }
                 }
             },
-            "cat_sensor": {
-                "name": "Waga: {name}"
+            "cat_last_visit": {
+                "name": "Ostatnia wizyta"
+            },
+            "cat_time_today": {
+                "name": "Czas w kuwecie dzisiaj"
+            },
+            "cat_visits_today": {
+                "name": "Wizyty dzisiaj"
+            },
+            "cat_weight": {
+                "name": "Zmierzona waga"
             },
             "current_status": {
                 "name": "Stan",
@@ -94,6 +129,9 @@
             "last_usage": {
                 "name": "Ostatnia wizyta"
             },
+            "litter_added": {
+                "name": "Ostatnie dosypanie żwirku"
+            },
             "sand_percent": {
                 "name": "Poziom żwirku"
             },
@@ -108,6 +146,28 @@
                 "state_attributes": {
                     "raw_value": {
                         "name": "Zgłoszona wartość"
+                    }
+                }
+            },
+            "session_status": {
+                "name": "Sesja w chmurze",
+                "state": {
+                    "home_assistant": "Home Assistant",
+                    "taken_over": "Przejęta",
+                    "unknown": "Nieznana"
+                },
+                "state_attributes": {
+                    "signed_in_at": {
+                        "name": "Zalogowano"
+                    },
+                    "last_accepted": {
+                        "name": "Ostatnio zaakceptowana"
+                    },
+                    "last_refused": {
+                        "name": "Ostatnio odrzucona"
+                    },
+                    "sign_ins": {
+                        "name": "Logowania"
                     }
                 }
             },
@@ -143,6 +203,75 @@
             "unstoppable_cycle": {
                 "name": "Nieprzerywalny cykl"
             }
+        },
+        "event": {
+            "activity": {
+                "name": "Aktywność",
+                "state_attributes": {
+                    "event_type": {
+                        "state": {
+                            "cat_visit": "Wizyta kota",
+                            "cleaning_completed": "Czyszczenie zakończone",
+                            "leveling_completed": "Wyrównywanie zakończone"
+                        }
+                    }
+                }
+            }
+        },
+        "image": {
+            "cat_photo": {
+                "name": "Zdjęcie"
+            }
+        },
+        "number": {
+            "cat_profile_weight": {
+                "name": "Waga w profilu"
+            }
+        }
+    },
+    "services": {
+        "calibrate_litter": {
+            "name": "Skalibruj poziom żwirku",
+            "description": "Informuje kuwetę, jak pełny jest teraz żwirek, tak jak kalibracja w aplikacji Neakasa.",
+            "fields": {
+                "device_id": {
+                    "name": "Kuweta",
+                    "description": "Kuweta do skalibrowania."
+                },
+                "percent": {
+                    "name": "Poziom żwirku",
+                    "description": "Jak pełny jest teraz żwirek, od 1 do 100%."
+                }
+            }
+        },
+        "set_cat_weight": {
+            "name": "Ustaw wagę kota",
+            "description": "Zapisuje wagę w profilu kota w chmurze Neakasa. Kuweta porównuje każdą wizytę z wagami z profili, aby rozróżniać koty.",
+            "fields": {
+                "device_id": {
+                    "name": "Kot",
+                    "description": "Urządzenie kota."
+                },
+                "weight": {
+                    "name": "Waga",
+                    "description": "Waga kota."
+                },
+                "unit": {
+                    "name": "Jednostka",
+                    "description": "kg lub lb. Pozostaw puste, aby użyć jednostki z profilu kota."
+                }
+            }
+        }
+    },
+    "exceptions": {
+        "unknown_device": {
+            "message": "{device_id} nie jest skonfigurowaną kuwetą ani kotem Neakasa."
+        },
+        "not_a_litter_box": {
+            "message": "Wybierz kuwetę, a nie kota."
+        },
+        "not_a_cat": {
+            "message": "Wybierz kota, który nadal jest na koncie."
         }
     }
 }

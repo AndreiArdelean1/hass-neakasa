@@ -10,7 +10,7 @@ from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.neakasa.api import APIConnectionError, APISessionExpired
+from custom_components.neakasa.api import APIAccountSessionExpired, APIAuthError, APIConnectionError, APISessionExpired
 from custom_components.neakasa.const import DOMAIN
 from custom_components.neakasa.coordinator import parse_device_data
 
@@ -79,7 +79,7 @@ async def test_expired_session_logs_in_once_for_all_devices(hass: HomeAssistant,
     original = FakeAPI.get_device_properties
 
     async def expire_old_session(self, iot_id):
-        if cloud.logins == 1:
+        if self.iot_token == "token-1":
             raise APISessionExpired("identityId is blank")
         return await original(self, iot_id)
 
@@ -93,7 +93,9 @@ async def test_expired_session_logs_in_once_for_all_devices(hass: HomeAssistant,
         FakeAPI.get_device_properties = original
 
     assert all(c.last_update_success for c in coordinators)
-    assert cloud.logins == 2
+    # The IoT token is renewed, once, without signing in (and out of the app).
+    assert cloud.renewals == 1
+    assert cloud.logins == 1
 
 
 async def test_reauth_after_repeated_login_rejections(hass: HomeAssistant, cloud, entry) -> None:
@@ -112,6 +114,7 @@ async def test_reauth_after_repeated_login_rejections(hass: HomeAssistant, cloud
         ]
 
     cloud.password = "changed-in-the-app"
+    cloud.fail_renew = APIAuthError("authorization code expired")
     FakeAPI.get_device_properties = expired
     try:
         for attempt in range(1, 4):
@@ -135,6 +138,7 @@ async def test_rejected_login_skips_the_cached_fallback(hass: HomeAssistant, clo
         raise APISessionExpired("identityId is blank")
 
     cloud.password = "changed-in-the-app"
+    cloud.fail_renew = APIAuthError("authorization code expired")
     FakeAPI.get_device_properties = expired
     try:
         coordinator._properties_cache.invalidate()  # cached value still within its grace period
@@ -148,7 +152,7 @@ async def test_records_failure_keeps_the_device_available(hass: HomeAssistant, c
     coordinator = entry.runtime_data.coordinators["iot-1"]
     original = FakeAPI.get_records
 
-    async def fail(self, device_name):
+    async def fail(self, *args):
         raise APIConnectionError("records server down")
 
     FakeAPI.get_records = fail
@@ -160,7 +164,8 @@ async def test_records_failure_keeps_the_device_available(hass: HomeAssistant, c
         FakeAPI.get_records = original
     assert coordinator.last_update_success
     assert hass.states.get("sensor.box_one_litter_level").state == "80"
-    assert hass.states.get("sensor.box_one_mia_weight").state == "unknown"
+    # Without the history the cats aren't known, so their entities are unavailable.
+    assert hass.states.get("sensor.mia_measured_weight").state == "unavailable"
 
 
 async def test_records_failure_logs_in_again_after_an_hour(hass: HomeAssistant, cloud, entry) -> None:
@@ -168,10 +173,10 @@ async def test_records_failure_logs_in_again_after_an_hour(hass: HomeAssistant, 
     account = entry.runtime_data.account
     original = FakeAPI.get_records
 
-    async def expired_token_until_relogin(self, device_name):
+    async def expired_token_until_relogin(self, *args):
         if cloud.logins == 1:
-            raise APIConnectionError("token expired")
-        return await original(self, device_name)
+            raise APIAccountSessionExpired("TokenInvalid: token is abnormal")
+        return await original(self, *args)
 
     account._logged_in_at -= 2 * 3600
     FakeAPI.get_records = expired_token_until_relogin
@@ -182,7 +187,7 @@ async def test_records_failure_logs_in_again_after_an_hour(hass: HomeAssistant, 
     finally:
         FakeAPI.get_records = original
     assert cloud.logins == 2
-    assert hass.states.get("sensor.box_one_mia_weight").state == "4.2"
+    assert hass.states.get("sensor.mia_measured_weight").state == "4.2"
 
 
 @pytest.mark.parametrize("properties", [None, ["garbage"]])
@@ -203,3 +208,44 @@ async def test_malformed_cat_left_keeps_updating(hass: HomeAssistant, cloud, ent
     await coordinator.async_refresh()
     assert coordinator.last_update_success
     assert coordinator.data.lastUse is None
+
+
+async def test_malformed_litter_added_time_keeps_updating(hass: HomeAssistant, cloud, entry) -> None:
+    """A date that doesn't exist falls back to when the box reported it."""
+    coordinator = entry.runtime_data.coordinators["iot-1"]
+    cloud.properties["iot-1"]["latestAddSandTime"] = {"value": "2026-13-45 99:00:00", "time": 1733047200000}
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert coordinator.data.litterAdded.timestamp() == 1733047200
+
+
+async def test_history_is_read_again_until_the_new_record_shows_up(hass: HomeAssistant, cloud, entry) -> None:
+    """The cloud can add a visit's record minutes after the visit ends."""
+    coordinator = entry.runtime_data.coordinators["iot-1"]
+
+    async def poll(minutes_later: float = 0) -> int:
+        coordinator._rechecked_at -= minutes_later * 60
+        calls = len(cloud.records_calls)
+        await coordinator.async_refresh()
+        return len(cloud.records_calls) - calls
+
+    cloud.properties["iot-1"]["catLeft"] = {"value": {"stayTime": 30}, "time": 1733580000000}
+    assert await poll() == 1  # the visit is news: read at once
+    assert await poll() == 0
+    assert await poll(minutes_later=3) == 1  # its record isn't there yet: read again
+    cloud.records["record_list"].append(
+        {"record_id": 104, "type": 1, "cat_id": 7, "weight": 4.3, "start_time": 1733579900, "end_time": 1733579990}
+    )
+    assert await poll(minutes_later=3) == 1
+    assert await poll(minutes_later=3) == 0  # it came in: back to the usual cache
+
+
+async def test_history_stops_being_read_again_after_a_while(hass: HomeAssistant, cloud, entry) -> None:
+    coordinator = entry.runtime_data.coordinators["iot-1"]
+    cloud.properties["iot-1"]["catLeft"] = {"value": {"stayTime": 30}, "time": 1733580000000}
+    await coordinator.async_refresh()
+    coordinator._recheck_until -= 11 * 60
+    coordinator._rechecked_at -= 11 * 60
+    calls = len(cloud.records_calls)
+    await coordinator.async_refresh()
+    assert len(cloud.records_calls) == calls

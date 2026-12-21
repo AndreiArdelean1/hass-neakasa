@@ -6,8 +6,9 @@ import base64
 import hashlib
 import hmac
 import json
+import secrets
+import string
 import time
-from datetime import timedelta
 from typing import Any
 
 from aiohttp import ClientError, ClientSession, ClientTimeout
@@ -24,7 +25,34 @@ REQUEST_TIMEOUT = ClientTimeout(total=30)
 GATEWAY_TIMEOUT = ClientTimeout(total=30, sock_connect=5, sock_read=10)
 DEVICE_PAGE_SIZE = 50
 MAX_DEVICE_PAGES = 20
-RECORDS_PERIOD = timedelta(days=7)
+
+# bind_status of the account server's history and cat endpoints.
+BIND_OWNER = 1
+BIND_SHARED = 2
+
+# Words with which the cloud says the session we signed in with is gone,
+# as opposed to a network, server or permission error. Each service has its
+# own wording, and only it is matched, so that an unrelated error (say, a
+# permission error on a shared box) doesn't end a good session.
+IOT_SESSION_EXPIRED = ("identityid is blank", "request auth error", "iottoken", "session expired", "invalid session")
+ACCOUNT_SESSION_EXPIRED = ("token is abnormal", "tokeninvalid", "token invalid", "token expired", "session expired")
+
+
+def is_expired_iot_session(message: str) -> bool:
+    """Whether an IoT gateway error message says the IoT session is gone."""
+    lowered = message.lower()
+    return any(phrase in lowered for phrase in IOT_SESSION_EXPIRED)
+
+
+def is_expired_account_session(message: str) -> bool:
+    """Whether an account server error message says its session is gone."""
+    lowered = message.lower().replace("_", " ")
+    return any(phrase in lowered for phrase in ACCOUNT_SESSION_EXPIRED)
+
+
+def bind_status(device: dict[str, Any]) -> int:
+    """The account's link to a device: the one that paired it, or a share."""
+    return BIND_OWNER if device.get("owned") == 1 else BIND_SHARED
 
 
 class APIAuthError(Exception):
@@ -41,6 +69,15 @@ class APIConnectionError(Exception):
 
 class APISessionExpired(APIConnectionError):
     """The IoT session is no longer valid; logging in again fixes it."""
+
+
+class APIAccountSessionExpired(APIConnectionError):
+    """The account server refused the session token.
+
+    Usually the Neakasa app signed in with the same account, which ends the
+    session Home Assistant holds. Signing in again takes it back, and signs
+    the app out.
+    """
 
 
 def _parse_json(body: bytes) -> Any:
@@ -84,6 +121,11 @@ class NeakasaAPI:
         self.connected = False
         self._iot_token: str | None = None
         self._account: AccountSession | None = None
+        self._login_token: str | None = None
+        self._iot_auth_code: str | None = None
+        self.baseurl: str | None = None
+        self.oaApiGatewayEndpoint: str | None = None
+        self.apiGatewayEndpoint: str | None = None
 
     async def connect(self, username: str, password: str) -> None:
         """Sign in; raises APIInvalidCredentials if the cloud rejects the login."""
@@ -107,6 +149,63 @@ class NeakasaAPI:
         await self._log_in_to_account(username, password)
         await self._find_gateways()
         self._oa_session_id = await self._open_oa_session(await self._register_oa_client())
+
+    async def renew_iot_session(self) -> None:
+        """Get a new IoT token without signing in to the account again.
+
+        The account server allows one session per account, so a new sign-in
+        signs the Neakasa app out. The IoT token expires on its own, and the
+        authorization code from the last sign-in is usually still good for a
+        new one. Raises APIAuthError (or APIConnectionError) if it isn't.
+        """
+        if not self._iot_auth_code or not self.oaApiGatewayEndpoint or not self.apiGatewayEndpoint:
+            raise APIAuthError("no sign-in to renew the IoT session from")
+        self.connected = False
+        self._oa_session_id = await self._open_oa_session(await self._register_oa_client())
+        self._iot_token = await self._create_iot_session()
+        self.connected = True
+
+    # ------------------------------------------------------------------
+    # Saving the session, so a restart doesn't sign in again
+    # ------------------------------------------------------------------
+
+    def export_session(self) -> dict[str, Any] | None:
+        """What is needed to resume this session later, or None if not signed in."""
+        if not self.connected or not self._login_token or not self.baseurl:
+            return None
+        return {
+            "baseurl": self.baseurl,
+            "login_token": self._login_token,
+            "iot_auth_code": self._iot_auth_code,
+            "oa_endpoint": self.oaApiGatewayEndpoint,
+            "api_endpoint": self.apiGatewayEndpoint,
+            "iot_token": self._iot_token,
+        }
+
+    def restore_session(self, saved: dict[str, Any]) -> bool:
+        """Resume a session saved by export_session. Returns False if unusable.
+
+        Nothing is checked with the cloud: a session that has ended fails on
+        the first call, which then signs in again as usual.
+        """
+        try:
+            account = AccountSession.from_login_token(saved["login_token"])
+            values = {
+                key: saved[key] for key in ("baseurl", "iot_auth_code", "oa_endpoint", "api_endpoint", "iot_token")
+            }
+        except (KeyError, TypeError, ValueError):
+            return False
+        if not all(isinstance(value, str) and value for value in values.values()):
+            return False
+        self._account = account
+        self._login_token = saved["login_token"]
+        self.baseurl = values["baseurl"]
+        self._iot_auth_code = values["iot_auth_code"]
+        self.oaApiGatewayEndpoint = values["oa_endpoint"]
+        self.apiGatewayEndpoint = values["api_endpoint"]
+        self._iot_token = values["iot_token"]
+        self.connected = True
+        return True
 
     # ------------------------------------------------------------------
     # Neakasa account server (plain HTTPS + JSON)
@@ -174,12 +273,31 @@ class NeakasaAPI:
         if reply.get("code") != 0:
             raise APIInvalidCredentials(f"Login rejected (code {reply.get('code')})")
         self._iot_auth_code = reply["data"]["user_info"]["ali_authentication_token"]
-        self._account = AccountSession.from_login_token(reply["data"]["login_token"])
+        self._login_token = reply["data"]["login_token"]
+        self._account = AccountSession.from_login_token(self._login_token)
 
-    async def get_records(self, device_name: str) -> dict[str, Any]:
-        """The cats and the litter box visits of the last 7 days."""
-        if self._account is None:
-            raise APISessionExpired("not signed in")
+    def _account_headers(self) -> dict[str, str]:
+        if self._account is None or self._account.encrypted_user_id is None:
+            raise APIAccountSessionExpired("not signed in")
+        return {
+            "Request-Id": self._signed_headers()["Request-Id"],
+            "Token": self._account.request_token(),
+            "Uid": self._account.encrypted_user_id,
+            "Accept-Language": "en",
+        }
+
+    def _check_account_reply(self, reply: dict[str, Any], what: str) -> Any:
+        """Return the data of an account server reply, or raise its error."""
+        if reply.get("code") == 0:
+            return reply.get("data")
+        message = _message(reply, "message", "msg")
+        if is_expired_account_session(message):
+            raise APIAccountSessionExpired(f"Error {what}: {message}")
+        raise APIConnectionError(f"Error {what}: {message}")
+
+    async def get_records(self, device_name: str, bind: int, days: int) -> dict[str, Any]:
+        """The cats and the litter box activity of the last ``days`` days."""
+        headers = self._account_headers()
         now = int(time.time())
         reply = await self._account_request(
             "GET",
@@ -187,20 +305,52 @@ class NeakasaAPI:
             params={
                 "user_id": self._account.user_id,
                 "device_name": device_name,
-                "bind_status": 2,
-                "start_time": now - int(RECORDS_PERIOD.total_seconds()),
+                "bind_status": bind,
+                "start_time": now - days * 86400,
                 "end_time": now,
             },
-            headers={
-                "Request-Id": self._signed_headers()["Request-Id"],
-                "Token": self._account.request_token(),
-                "Uid": self._account.encrypted_user_id,
-                "Accept-Language": "en",
-            },
+            headers=headers,
         )
-        if reply.get("code") != 0:
-            raise APIConnectionError("Error getting records: " + _message(reply))
-        return reply["data"]
+        data = self._check_account_reply(reply, "getting records")
+        return data if isinstance(data, dict) else {}
+
+    async def get_cats(self, device_name: str, bind: int) -> list[dict[str, Any]]:
+        """The cat profiles of a litter box: name, photo and profile weight."""
+        headers = self._account_headers()
+        reply = await self._account_request(
+            "GET",
+            f"{self.baseurl}/catbox/cat/list",
+            params={"user_id": self._account.user_id, "device_name": device_name, "bind_status": bind},
+            headers=headers,
+        )
+        data = self._check_account_reply(reply, "getting cats")
+        return [cat for cat in data if isinstance(cat, dict)] if isinstance(data, list) else []
+
+    async def set_cat_weight(
+        self, device_name: str, bind: int, cat_id: int, weight: float, unit: str, zone: int
+    ) -> None:
+        """Save a weight to a cat's profile; the other profile fields stay.
+
+        ``zone`` is the offset from UTC in seconds, as the app sends it.
+        """
+        headers = self._account_headers()
+        reply = await self._account_request(
+            "POST",
+            f"{self.baseurl}/catbox/cat/update",
+            json={
+                # A number in the app's request.
+                "user_id": int(user_id) if (user_id := self._account.user_id or "").isdigit() else user_id,
+                "device_name": device_name,
+                "bind_status": bind,
+                "id": cat_id,
+                "weight": weight,
+                "unit": unit,
+                "scene": "catDetail",
+                "zone": zone,
+            },
+            headers=headers,
+        )
+        self._check_account_reply(reply, "saving the cat weight")
 
     # ------------------------------------------------------------------
     # Alibaba Cloud IoT API gateway
@@ -257,7 +407,7 @@ class NeakasaAPI:
         if response_data.get("code") == 200:
             return
         message = _message(response_data)
-        if "identityId is blank" in message or response_data.get("code") == 401:
+        if response_data.get("code") == 401 or is_expired_iot_session(message):
             self.connected = False
             raise APISessionExpired(f"Error {what}: {message}")
         raise APIConnectionError(f"Error {what}: {message}")
@@ -361,5 +511,55 @@ class NeakasaAPI:
     async def clean_now(self, iot_id: str) -> None:
         await self._invoke_service(iot_id, "cleanNow", {"bStartClean": 1})
 
+    async def stop_cleaning(self, iot_id: str) -> None:
+        await self._invoke_service(iot_id, "cleanNow", {"bStartClean": 0})
+
     async def level_litter(self, iot_id: str) -> None:
         await self._invoke_service(iot_id, "sandLeveling", {"bStartLeveling": 1})
+
+    async def stop_leveling(self, iot_id: str) -> None:
+        await self._invoke_service(iot_id, "sandLeveling", {"bStartLeveling": 0})
+
+    async def calibrate_litter(self, iot_id: str, percent: int) -> None:
+        """Tell the box how full the litter is now (1-100 %)."""
+        await self._invoke_service(iot_id, "sandAdj", {"percent": percent})
+
+    async def get_push_identity(self) -> dict[str, str]:
+        """A short-lived identity for the live update (MQTT) channel.
+
+        Returns the productKey, deviceName and deviceSecret with which this
+        client connects to the push broker as a mobile app does.
+        """
+        if not self.apiGatewayEndpoint:
+            raise APISessionExpired("api not connected")
+        client_id = _random_text(8)
+        device_sn = _random_text(32)
+        timestamp = str(int(time.time() * 1000))
+        sign = hmac.new(
+            self._app_secret.encode(),
+            f"appKey{self._app_key}clientId{client_id}deviceSn{device_sn}timestamp{timestamp}".encode(),
+            hashlib.sha1,
+        ).hexdigest()
+        reply = await self._iot_request(
+            "/app/aepauth/handle",
+            "1.0.0",
+            {"authInfo": {"clientId": client_id, "deviceSn": device_sn, "timestamp": timestamp, "sign": sign}},
+            with_token=False,
+        )
+        # Made without the IoT token, so a refusal says nothing about the session.
+        if reply.get("code") != 200:
+            raise APIConnectionError("Error getting the live update identity: " + _message(reply))
+        data = reply.get("data") or {}
+        identity = {key: data.get(key) for key in ("productKey", "deviceName", "deviceSecret")}
+        if not all(isinstance(value, str) and value for value in identity.values()):
+            raise APIConnectionError("Error getting the live update identity: incomplete reply")
+        return identity
+
+    @property
+    def iot_token(self) -> str | None:
+        return self._iot_token
+
+
+def _random_text(length: int) -> str:
+    alphabet = string.ascii_lowercase + string.digits
+    return "".join(secrets.choice(alphabet) for _ in range(length))
