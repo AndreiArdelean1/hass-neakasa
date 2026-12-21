@@ -1,3 +1,5 @@
 pytest-homeassistant-custom-component==0.13.375
 ruff==0.17.7
 aiomqtt==2.5.1
+# Home Assistant pins this, but pip does not apply its pins; newer releases break the test plugin.
+habluetooth==7.1.2
