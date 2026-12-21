@@ -31,29 +31,23 @@ BIND_OWNER = 1
 BIND_SHARED = 2
 
 # Words with which the cloud says the session we signed in with is gone,
-# as opposed to a network or server failure. The IoT gateway says
-# "request auth error" or "identityId is blank"; the account server
-# behind /catbox says "TokenInvalid" / "token is abnormal".
-EXPIRED_SESSION_PHRASES = (
-    "identityid is blank",
-    "request auth error",
-    "auth error",
-    "session expired",
-    "invalid session",
-    "iottoken",
-    "token is abnormal",
-    "tokeninvalid",
-    "token invalid",
-    "token expired",
-    "unauthorized",
-    "unauthenticated",
-)
+# as opposed to a network, server or permission error. Each service has its
+# own wording, and only it is matched, so that an unrelated error (say, a
+# permission error on a shared box) doesn't end a good session.
+IOT_SESSION_EXPIRED = ("identityid is blank", "request auth error", "iottoken", "session expired", "invalid session")
+ACCOUNT_SESSION_EXPIRED = ("token is abnormal", "tokeninvalid", "token invalid", "token expired", "session expired")
 
 
-def is_expired_session(message: str) -> bool:
-    """Whether a cloud error message says the session is gone."""
+def is_expired_iot_session(message: str) -> bool:
+    """Whether an IoT gateway error message says the IoT session is gone."""
+    lowered = message.lower()
+    return any(phrase in lowered for phrase in IOT_SESSION_EXPIRED)
+
+
+def is_expired_account_session(message: str) -> bool:
+    """Whether an account server error message says its session is gone."""
     lowered = message.lower().replace("_", " ")
-    return any(phrase in lowered for phrase in EXPIRED_SESSION_PHRASES)
+    return any(phrase in lowered for phrase in ACCOUNT_SESSION_EXPIRED)
 
 
 def bind_status(device: dict[str, Any]) -> int:
@@ -297,7 +291,7 @@ class NeakasaAPI:
         if reply.get("code") == 0:
             return reply.get("data")
         message = _message(reply, "message", "msg")
-        if is_expired_session(message):
+        if is_expired_account_session(message):
             raise APIAccountSessionExpired(f"Error {what}: {message}")
         raise APIConnectionError(f"Error {what}: {message}")
 
@@ -413,7 +407,7 @@ class NeakasaAPI:
         if response_data.get("code") == 200:
             return
         message = _message(response_data)
-        if response_data.get("code") == 401 or is_expired_session(message):
+        if response_data.get("code") == 401 or is_expired_iot_session(message):
             self.connected = False
             raise APISessionExpired(f"Error {what}: {message}")
         raise APIConnectionError(f"Error {what}: {message}")
@@ -552,7 +546,9 @@ class NeakasaAPI:
             {"authInfo": {"clientId": client_id, "deviceSn": device_sn, "timestamp": timestamp, "sign": sign}},
             with_token=False,
         )
-        self._check_response(reply, "getting the live update identity")
+        # Made without the IoT token, so a refusal says nothing about the session.
+        if reply.get("code") != 200:
+            raise APIConnectionError("Error getting the live update identity: " + _message(reply))
         data = reply.get("data") or {}
         identity = {key: data.get(key) for key in ("productKey", "deviceName", "deviceSecret")}
         if not all(isinstance(value, str) and value for value in identity.values()):

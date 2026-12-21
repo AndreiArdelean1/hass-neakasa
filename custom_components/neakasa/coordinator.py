@@ -57,6 +57,11 @@ ACTIVITY_EVENTS = {
 }
 # Activity waiting for the event entity is capped, in case it never comes.
 MAX_PENDING_ACTIVITY = 50
+# The cloud can add a record a while after the visit or cycle ends. Until a
+# new one shows up, the history is read again every RECORDS_RECHECK_EVERY,
+# for at most RECORDS_RECHECK_FOR.
+RECORDS_RECHECK_FOR = timedelta(minutes=10)
+RECORDS_RECHECK_EVERY = timedelta(minutes=2)
 
 BUCKET_IDLE = 0
 
@@ -159,6 +164,14 @@ def _bucket_status(properties: Any) -> Any:
     return entry.get("value") if isinstance(entry, dict) else None
 
 
+def _records_mark(records: dict[str, Any]) -> frozenset[tuple[Any, Any]]:
+    """The records a history holds, to tell whether a new one came in."""
+    record_list = records.get("record_list")
+    if not isinstance(record_list, list):
+        return frozenset()
+    return frozenset((r.get("type"), r.get("record_id")) for r in record_list if isinstance(r, dict))
+
+
 def _litter_added(properties: dict[str, Any]) -> datetime | None:
     """When litter was last added.
 
@@ -171,7 +184,10 @@ def _litter_added(properties: dict[str, Any]) -> datetime | None:
         return None
     value = entry.get("value")
     if isinstance(value, str) and value.strip():
-        parsed = dt_util.parse_datetime(value.strip().replace(" ", "T", 1))
+        try:
+            parsed = dt_util.parse_datetime(value.strip().replace(" ", "T", 1))
+        except ValueError:
+            parsed = None  # A date that doesn't exist, such as month 13.
         if parsed is not None:
             if parsed.tzinfo is None:
                 parsed = parsed.replace(tzinfo=dt_util.get_default_time_zone())
@@ -249,6 +265,11 @@ class NeakasaCoordinator(DataUpdateCoordinator[NeakasaAPIData]):
         self.history_days: int = config_entry.options.get(CONF_HISTORY_DAYS, DEFAULT_HISTORY_DAYS)
         self.last_properties: dict[str, Any] | None = None
         self._records: dict[str, Any] = {}
+        # While news is expected in the history: until when (monotonic), the
+        # records it held when the news came, and when it was last read.
+        self._recheck_until: float | None = None
+        self._recheck_mark: frozenset[tuple[Any, Any]] = frozenset()
+        self._rechecked_at = 0.0
         self._last_use: int | None = None
         self._bucket_status: Any = None
         self._missing_properties: list[str] = []
@@ -279,12 +300,16 @@ class NeakasaCoordinator(DataUpdateCoordinator[NeakasaAPIData]):
             api = await self.account.async_get_api(stale=api)
             return await call(api)
 
-    async def _with_account_session(self, call: Callable[[NeakasaAPI], Awaitable[T]]) -> T:
+    async def _with_account_session(
+        self, call: Callable[[NeakasaAPI], Awaitable[T]], *, sign_in_on_any_error: bool = False
+    ) -> T:
         """Run a call to the account server (records, cats).
 
         Its session token is renewed only by signing in again, which also
         signs the Neakasa app out, so that happens at most once per
-        RECORDS_RELOGIN_AFTER.
+        RECORDS_RELOGIN_AFTER, and only when the server refused the session.
+        ``sign_in_on_any_error`` also signs in for other errors (for the
+        history, as before, in case the server words a refusal differently).
         """
         api = await self.account.async_get_api()
         try:
@@ -299,6 +324,8 @@ class NeakasaCoordinator(DataUpdateCoordinator[NeakasaAPIData]):
             # ended while Home Assistant was stopped. Otherwise at most once
             # per RECORDS_RELOGIN_AFTER, as signing in signs the app out.
             retake = refused and self.account.session_unconfirmed
+            if not (refused or sign_in_on_any_error):
+                raise
             if not retake and not self.account.logged_in_longer_than(RECORDS_RELOGIN_AFTER.total_seconds()):
                 raise
             _LOGGER.debug("Account server call for %s failed, logging in again", self.device_name)
@@ -310,7 +337,8 @@ class NeakasaCoordinator(DataUpdateCoordinator[NeakasaAPIData]):
     async def _fetch_records(self) -> dict[str, Any]:
         """The activity history and the cat profiles."""
         records = await self._with_account_session(
-            lambda api: api.get_records(self.device_name, self.bind_status, self.history_days)
+            lambda api: api.get_records(self.device_name, self.bind_status, self.history_days),
+            sign_in_on_any_error=True,
         )
         try:
             profiles = await self._with_account_session(lambda api: api.get_cats(self.device_name, self.bind_status))
@@ -340,7 +368,30 @@ class NeakasaCoordinator(DataUpdateCoordinator[NeakasaAPIData]):
             self._bucket_status = status
         if news:
             self._records_cache.invalidate()
+            if self._recheck_until is None:
+                self._recheck_mark = _records_mark(self._records)
+            self._recheck_until = time.monotonic() + RECORDS_RECHECK_FOR.total_seconds()
+            self._rechecked_at = time.monotonic()
         return news
+
+    @callback
+    def _recheck_records(self) -> None:
+        """Read the history again if news is expected and hasn't shown up."""
+        if self._recheck_until is None:
+            return
+        now = time.monotonic()
+        if now >= self._recheck_until:
+            self._recheck_until = None
+        elif now - self._rechecked_at >= RECORDS_RECHECK_EVERY.total_seconds():
+            self._rechecked_at = now
+            self._records_cache.invalidate()
+
+    @callback
+    def _records_read(self, records: dict[str, Any]) -> None:
+        """Stop re-reading the history once it holds a new record."""
+        if self._recheck_until is not None and "record_list" in records:
+            if _records_mark(records) - self._recheck_mark:
+                self._recheck_until = None
 
     async def _async_update_data(self) -> NeakasaAPIData:
         try:
@@ -349,6 +400,7 @@ class NeakasaCoordinator(DataUpdateCoordinator[NeakasaAPIData]):
                 reraise=(APIInvalidCredentials,),
             )
             self._note_changes(properties)
+            self._recheck_records()
             try:
                 records = await self._records_cache.get(self._fetch_records, reraise=(APIInvalidCredentials,))
             except APIInvalidCredentials:
@@ -372,6 +424,7 @@ class NeakasaCoordinator(DataUpdateCoordinator[NeakasaAPIData]):
         self.last_properties = properties
         if records is not self._records:
             self._records = records
+            self._records_read(records)
             if "record_list" in records:
                 self._collect_activity(data.record_list)
 
@@ -408,7 +461,10 @@ class NeakasaCoordinator(DataUpdateCoordinator[NeakasaAPIData]):
         _LOGGER.debug("%s pushed %s", self.device_name, ", ".join(sorted(changed)))
         if self._note_changes(properties):
             self.hass.async_create_task(self.async_request_refresh(), eager_start=False)
-        self.async_set_updated_data(data)
+        # Not async_set_updated_data: that also restarts the poll timer, and
+        # pushes coming more often than the poll would stop the polling.
+        self.data = data
+        self.async_update_listeners()
 
     # ------------------------------------------------------------------
     # Activity events

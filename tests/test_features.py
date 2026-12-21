@@ -13,7 +13,7 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.neakasa import async_discover_litter_boxes, async_remove_config_entry_device
-from custom_components.neakasa.api import APIAccountSessionExpired
+from custom_components.neakasa.api import APIAccountSessionExpired, APIConnectionError
 from custom_components.neakasa.const import DOMAIN
 
 from .conftest import PASSWORD, USERNAME, FakeAPI
@@ -118,6 +118,20 @@ async def test_cat_profiles_unreadable_fall_back_to_the_history(hass: HomeAssist
     await _refresh(hass, entry)
     assert hass.states.get("sensor.mia_measured_weight").state == "4.2"
     assert hass.states.get("number.mia_profile_weight").state == "unavailable"
+
+
+async def test_cat_profiles_error_signs_in_only_when_refused(hass: HomeAssistant, cloud, entry) -> None:
+    """Signing in signs the app out, so another kind of error mustn't cause it."""
+    account = entry.runtime_data.account
+    account._logged_in_at -= 2 * 3600
+    cloud.cats = APIConnectionError("no permission")
+    await _refresh(hass, entry)
+    assert cloud.logins == 1
+    assert hass.states.get("number.mia_profile_weight").state == "unavailable"
+
+    cloud.cats = APIAccountSessionExpired("TokenInvalid")
+    await _refresh(hass, entry)
+    assert cloud.logins == 2
 
 
 async def test_set_cat_weight_action(hass: HomeAssistant, cloud, entry) -> None:

@@ -85,7 +85,12 @@ class NeakasaAccount:
         return self._logged_in_at is None or time.monotonic() - self._logged_in_at > seconds
 
     async def async_get_api(
-        self, stale: NeakasaAPI | None = None, *, renew: bool = True, sign_in: bool = False
+        self,
+        stale: NeakasaAPI | None = None,
+        *,
+        renew: bool = True,
+        sign_in: bool = False,
+        may_sign_in: bool = True,
     ) -> NeakasaAPI:
         """Return a connected API, logging in if needed.
 
@@ -94,6 +99,8 @@ class NeakasaAccount:
         first fixes the session and the others reuse it. With ``renew`` its
         IoT token is renewed first, and there is only a new sign-in if that
         fails. ``sign_in`` always signs in again, to take the session back.
+        Without ``may_sign_in`` it never signs in (which signs the app out):
+        if the session can't be resumed or renewed, APISessionExpired.
         """
         async with self._lock:
             api = self._api
@@ -118,6 +125,8 @@ class NeakasaAccount:
                     _LOGGER.debug("Renewed the IoT session of %s", self.masked_username)
                     self._save(api)
                     return api
+            if not may_sign_in:
+                raise APISessionExpired("the session can't be renewed without signing in")
             return await self._sign_in()
 
     def _restore(self) -> NeakasaAPI | None:

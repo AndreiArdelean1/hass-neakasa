@@ -158,7 +158,10 @@ class NeakasaPush:
                 await self._connection()
                 reason = "the connection closed"
             except APIInvalidCredentials:
-                reason = "the login was rejected"
+                # Reauthentication is up to the user; don't retry the password.
+                _LOGGER.warning("Live updates for %s stopped: the login was rejected", self._account.masked_username)
+                self.connected = False
+                return
             except (aiomqtt.MqttError, OSError, TimeoutError, ValueError) as err:
                 reason = f"{type(err).__name__}: {err}"
             except Exception as err:  # noqa: BLE001 - never stop retrying; polling covers the gap
@@ -174,13 +177,16 @@ class NeakasaPush:
             backoff = min(backoff * 2, MAX_BACKOFF)
 
     async def _connection(self) -> None:
+        # Never sign in from here: a sign-in signs the app out, and a broker
+        # that keeps refusing would do it at every retry. The polling signs in
+        # when it must; the next retry then uses that session.
         api = self._account.current_api if self._renew_token else None
-        api = await self._account.async_get_api(stale=api)
+        api = await self._account.async_get_api(stale=api, may_sign_in=False)
         self._renew_token = False
         try:
             identity = await api.get_push_identity()
         except APISessionExpired:
-            api = await self._account.async_get_api(stale=api)
+            api = await self._account.async_get_api(stale=api, may_sign_in=False)
             identity = await api.get_push_identity()
         broker = broker_credentials(identity, api.apiGatewayEndpoint or "")
         tls = await self._hass.async_add_executor_job(_tls_context)

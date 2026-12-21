@@ -19,7 +19,8 @@ from custom_components.neakasa.api import (
     APISessionExpired,
     NeakasaAPI,
     bind_status,
-    is_expired_session,
+    is_expired_account_session,
+    is_expired_iot_session,
 )
 from custom_components.neakasa.crypto import APP_CIPHER
 
@@ -152,15 +153,32 @@ async def test_rejected_login(hass: HomeAssistant, aioclient_mock: AiohttpClient
     [
         ("identityId is blank", True),
         ("request auth error", True),
-        ("TokenInvalid", True),
-        ("token is abnormal", True),
         ("iotToken is invalid", True),
+        ("Session expired", True),
+        ("auth error", False),
+        ("unauthorized", False),
         ("device offline", False),
         ("server busy", False),
     ],
 )
-def test_expired_session_messages(message: str, expired: bool) -> None:
-    assert is_expired_session(message) is expired
+def test_expired_iot_session_messages(message: str, expired: bool) -> None:
+    assert is_expired_iot_session(message) is expired
+
+
+@pytest.mark.parametrize(
+    ("message", "expired"),
+    [
+        ("TokenInvalid", True),
+        ("token_invalid", True),
+        ("token is abnormal", True),
+        ("Token expired", True),
+        ("unauthorized", False),
+        ("no permission", False),
+        ("server busy", False),
+    ],
+)
+def test_expired_account_session_messages(message: str, expired: bool) -> None:
+    assert is_expired_account_session(message) is expired
 
 
 def test_bind_status() -> None:
@@ -279,3 +297,14 @@ async def test_push_identity(hass: HomeAssistant, cloud_mock: AiohttpClientMocke
         hashlib.sha1,
     ).hexdigest()
     assert auth["sign"] == expected
+
+
+async def test_refused_push_identity_keeps_session(hass: HomeAssistant, cloud_mock: AiohttpClientMocker) -> None:
+    """The push identity call carries no IoT token, so its refusal ends no session."""
+    cloud_mock.post(f"https://{GATEWAY}/app/aepauth/handle", json={"code": 401, "message": "request auth error"})
+    api = NeakasaAPI(async_get_clientsession(hass))
+    await api.connect("me@example.com", "secret")
+    with pytest.raises(APIConnectionError) as err:
+        await api.get_push_identity()
+    assert not isinstance(err.value, APISessionExpired)
+    assert api.connected

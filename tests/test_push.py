@@ -8,13 +8,15 @@ import hmac
 import json
 import time
 from dataclasses import dataclass
+from datetime import timedelta
 from unittest.mock import patch
 
 import aiomqtt
 import pytest
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.neakasa.const import CONF_LIVE_UPDATES, DOMAIN
 from custom_components.neakasa.push import _tls_context, broker_credentials, parse_push
@@ -147,6 +149,12 @@ async def test_live_updates(hass: HomeAssistant, cloud, broker) -> None:
     await _wait_for(lambda: hass.states.get("sensor.box_two_litter_level").state == "33")
     assert hass.states.get("sensor.box_one_litter_level").state == "80"
     assert hass.states.get("sensor.box_two_litter_amount").state == "moderate"
+    # A push doesn't put the next poll off; frequent pushes would stop it.
+    box_two = entry.runtime_data.coordinators["iot-2"]
+    scheduled = box_two._unsub_refresh
+    client.push("box-two", {"Sand": {"time": 2, "value": {"percent": 34, "level": 1}}})
+    await _wait_for(lambda: hass.states.get("sensor.box_two_litter_level").state == "34")
+    assert box_two._unsub_refresh is scheduled
 
     # A new visit: the history is read again for the visit's record.
     coordinator = entry.runtime_data.coordinators["iot-1"]
@@ -154,6 +162,8 @@ async def test_live_updates(hass: HomeAssistant, cloud, broker) -> None:
     cat_left = {"time": 1733579999000, "value": {"stayTime": 50, "needClean": 1}}
     cloud.properties["iot-1"]["catLeft"] = cat_left  # the cloud keeps what the box reported
     client.push("box-one", {"catLeft": cat_left})
+    # The refresh waits out the cooldown of the one made on connecting.
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=11))
     await _wait_for(lambda: len(cloud.records_calls) > calls)
     await hass.async_block_till_done()
     assert coordinator.data.lastUse == 1733579999000

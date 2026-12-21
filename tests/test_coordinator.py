@@ -208,3 +208,44 @@ async def test_malformed_cat_left_keeps_updating(hass: HomeAssistant, cloud, ent
     await coordinator.async_refresh()
     assert coordinator.last_update_success
     assert coordinator.data.lastUse is None
+
+
+async def test_malformed_litter_added_time_keeps_updating(hass: HomeAssistant, cloud, entry) -> None:
+    """A date that doesn't exist falls back to when the box reported it."""
+    coordinator = entry.runtime_data.coordinators["iot-1"]
+    cloud.properties["iot-1"]["latestAddSandTime"] = {"value": "2026-13-45 99:00:00", "time": 1733047200000}
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert coordinator.data.litterAdded.timestamp() == 1733047200
+
+
+async def test_history_is_read_again_until_the_new_record_shows_up(hass: HomeAssistant, cloud, entry) -> None:
+    """The cloud can add a visit's record minutes after the visit ends."""
+    coordinator = entry.runtime_data.coordinators["iot-1"]
+
+    async def poll(minutes_later: float = 0) -> int:
+        coordinator._rechecked_at -= minutes_later * 60
+        calls = len(cloud.records_calls)
+        await coordinator.async_refresh()
+        return len(cloud.records_calls) - calls
+
+    cloud.properties["iot-1"]["catLeft"] = {"value": {"stayTime": 30}, "time": 1733580000000}
+    assert await poll() == 1  # the visit is news: read at once
+    assert await poll() == 0
+    assert await poll(minutes_later=3) == 1  # its record isn't there yet: read again
+    cloud.records["record_list"].append(
+        {"record_id": 104, "type": 1, "cat_id": 7, "weight": 4.3, "start_time": 1733579900, "end_time": 1733579990}
+    )
+    assert await poll(minutes_later=3) == 1
+    assert await poll(minutes_later=3) == 0  # it came in: back to the usual cache
+
+
+async def test_history_stops_being_read_again_after_a_while(hass: HomeAssistant, cloud, entry) -> None:
+    coordinator = entry.runtime_data.coordinators["iot-1"]
+    cloud.properties["iot-1"]["catLeft"] = {"value": {"stayTime": 30}, "time": 1733580000000}
+    await coordinator.async_refresh()
+    coordinator._recheck_until -= 11 * 60
+    coordinator._rechecked_at -= 11 * 60
+    calls = len(cloud.records_calls)
+    await coordinator.async_refresh()
+    assert len(cloud.records_calls) == calls

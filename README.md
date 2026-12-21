@@ -134,6 +134,8 @@ data:
 
 ## Installation
 
+Needs Home Assistant 2025.3 or newer.
+
 ### From the Marketplace (Home Assistant 2026.11 and newer)
 
 1. Go to **Settings → Marketplace**.
@@ -145,7 +147,7 @@ data:
 Installed it through HACS before? Nothing to do: Home Assistant 2026.11 moved it into the Marketplace, which keeps
 updating it.
 
-### With HACS (Home Assistant 2026.10 and older)
+### With HACS (Home Assistant 2025.3 to 2026.10)
 
 1. In HACS, open the menu (⋮) and choose **Custom repositories**.
 2. Add `https://github.com/AndreiArdelean1/hass-neakasa` with the type **Integration**.
@@ -207,7 +209,8 @@ account entry. Entity IDs and history are kept.
   Assistant are using the same account. Use a separate account for Home Assistant, as described under
   [Setup](#setup), and change it with **Reconfigure**.
 - **Visits show up late.** Visits and events come with the visit history. Turn on **Live updates** in the options so
-  Home Assistant hears about each visit right away and reads the history then.
+  Home Assistant hears about each visit right away. The cloud can take a few minutes to add the visit to the history,
+  so Home Assistant checks it again every 2 minutes, for up to 10 minutes.
 - **A cat's visits go to the wrong cat.** The box tells cats apart by their profile weights. Set each cat's
   **Profile weight** to a recent measured weight.
 - **Settings show as unknown.** The box isn't reporting them to the cloud, which some firmware does until a setting
