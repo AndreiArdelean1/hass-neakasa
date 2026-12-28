@@ -246,7 +246,8 @@ refresh button follow [@tabascoz](https://github.com/tabascoz)'s
 
 ## License
 
-[MIT](LICENSE).
+[MIT](LICENSE). Parts based on other MIT-licensed projects carry their own notices, in
+[THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
 
 This integration isn't made, endorsed or supported by Neakasa. Use it at your own risk and within Neakasa's terms of
 service.

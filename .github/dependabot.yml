@@ -17,3 +17,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # Pinned to the version Home Assistant pins (pip doesn't apply Home
+      # Assistant's pins, and newer releases can break the test plugin).
+      # Raised by hand when Home Assistant raises its pin.
+      - dependency-name: habluetooth

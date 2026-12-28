@@ -42,8 +42,9 @@ jobs:
           INTEGRATION: ${{ steps.information.outputs.name }}
         run: |
           cd "$GITHUB_WORKSPACE/custom_components/$INTEGRATION"
-          # MIT requires the license notice in every copy.
-          cp "$GITHUB_WORKSPACE/LICENSE" .
+          # MIT requires the license notices in every copy, ours and those
+          # of the projects parts are based on.
+          cp "$GITHUB_WORKSPACE/LICENSE" "$GITHUB_WORKSPACE/THIRD_PARTY_NOTICES" .
           zip "$INTEGRATION.zip" -r ./
       - name: Upload the zipfile as a release asset
         # gh is preinstalled on the runner, so no third-party action needs
