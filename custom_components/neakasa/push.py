@@ -12,7 +12,7 @@ This does the same:
 3. Property changes then arrive on ``.../thing/properties`` topics.
 
 The protocol details come from roquerodrigo/neakasa-litterbox-sdk, Copyright (c)
-2026 Rodrigo Roque, MIT license (see LICENSE).
+2026 Rodrigo Roque, MIT license (see THIRD_PARTY_NOTICES).
 Polling continues alongside, so a dropped connection only delays updates.
 """
 
